@@ -245,6 +245,12 @@ body {
   font-size: 11.5px;
 }
 
+.mini-save-btn.is-saved-flash {
+  background: rgba(82, 214, 152, 0.28);
+  border-color: rgba(82, 214, 152, 0.72);
+  color: #d6ffea;
+}
+
 .saved-songs-list {
   display: flex;
   flex-direction: column;
@@ -262,8 +268,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 5px;
-  padding: 6px 7px;
+  gap: 4px;
+  padding: 5px 6px;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -285,20 +291,78 @@ body {
   font-weight: 600;
   text-align: left;
   cursor: pointer;
-  padding: 0;
+  padding: 0 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.saved-song-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid #8c9bff;
+  background: rgba(10, 12, 20, 0.95);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.saved-song-rename-confirm-btn {
+  width: 26px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(82, 214, 152, 0.55);
+  background: rgba(82, 214, 152, 0.22);
+  color: #c8ffe4;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.saved-song-rename-confirm-btn:hover {
+  background: rgba(82, 214, 152, 0.38);
+  color: #ffffff;
+}
+
+.saved-song-edit-btn {
+  width: 25px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #dce2f7;
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.saved-song-edit-btn:hover {
+  background: rgba(124, 140, 255, 0.28);
+  border-color: rgba(124, 140, 255, 0.6);
+  color: #ffffff;
+}
+
 .saved-song-add-btn {
-  padding: 5px 7px;
+  padding: 5px 6px;
   min-height: 28px;
   border-radius: 6px;
   border: 1px solid rgba(124, 140, 255, 0.5);
   background: rgba(124, 140, 255, 0.22);
   color: #e4e8ff;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -310,7 +374,7 @@ body {
 }
 
 .saved-song-delete-btn {
-  width: 26px;
+  width: 25px;
   height: 28px;
   border-radius: 6px;
   border: 1px solid rgba(255, 92, 119, 0.35);
