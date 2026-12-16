@@ -463,6 +463,9 @@
       let activeEditorSongId = boot.activeEditorSongId;
       let hiddenGuis = boot.hiddenGuis;
 
+      let editingSongListName = null;
+      let saveFeedbackTimer = null;
+
       let activeVerseIndex = 0;
       let activeRowIdx = 0;
       let activeColIdx = 0;
@@ -994,9 +997,55 @@
         renderAll();
       }
 
+      function renameSavedSongInList(oldName, rawNewName) {
+        if (!oldName || !Object.prototype.hasOwnProperty.call(savedSongList, oldName)) {
+          editingSongListName = null;
+          renderSavedSongsSidebar();
+          return;
+        }
+
+        const trimmed = String(rawNewName || '').trim();
+        if (!trimmed || trimmed === oldName) {
+          editingSongListName = null;
+          renderSavedSongsSidebar();
+          return;
+        }
+
+        let targetName = trimmed;
+        if (Object.prototype.hasOwnProperty.call(savedSongList, targetName)) {
+          let suffix = 2;
+          while (Object.prototype.hasOwnProperty.call(savedSongList, trimmed + ' (' + suffix + ')')) {
+            suffix += 1;
+          }
+          targetName = trimmed + ' (' + suffix + ')';
+        }
+
+        const updatedList = {};
+        Object.keys(savedSongList).forEach((key) => {
+          if (key === oldName) {
+            updatedList[targetName] = normalizeSongObj(savedSongList[oldName]);
+          } else {
+            updatedList[key] = normalizeSongObj(savedSongList[key]);
+          }
+        });
+
+        savedSongList = updatedList;
+        if (highlightedSongName === oldName) {
+          highlightedSongName = targetName;
+        }
+
+        editingSongListName = null;
+        renderSavedSongsSidebar();
+        persistAll();
+      }
+
       function deleteSavedSongFromList(songName) {
         if (!songName || !Object.prototype.hasOwnProperty.call(savedSongList, songName)) return;
         delete savedSongList[songName];
+
+        if (editingSongListName === songName) {
+          editingSongListName = null;
+        }
 
         if (highlightedSongName === songName) {
           const remainingNames = Object.keys(savedSongList);
@@ -1066,6 +1115,19 @@
         renderAll();
       }
 
+      function flashSaveButtonFeedback() {
+        if (!sidebarSaveCurrentBtn) return;
+        sidebarSaveCurrentBtn.textContent = 'Saved ✓';
+        sidebarSaveCurrentBtn.classList.add('is-saved-flash');
+        if (saveFeedbackTimer) {
+          clearTimeout(saveFeedbackTimer);
+        }
+        saveFeedbackTimer = setTimeout(() => {
+          sidebarSaveCurrentBtn.textContent = 'Save Current';
+          sidebarSaveCurrentBtn.classList.remove('is-saved-flash');
+        }, 1100);
+      }
+
       function renderSavedSongsSidebar() {
         savedSongsSidebarList.innerHTML = '';
         const names = Object.keys(savedSongList);
@@ -1082,15 +1144,80 @@
           const item = document.createElement('div');
           item.className = 'saved-song-item' + (name === highlightedSongName ? ' is-selected-song' : '');
 
+          if (editingSongListName === name) {
+            const editInput = document.createElement('input');
+            editInput.type = 'text';
+            editInput.className = 'saved-song-rename-input';
+            editInput.value = name;
+            editInput.setAttribute('aria-label', 'Rename ' + name);
+
+            let committed = false;
+            const commitRename = () => {
+              if (committed) return;
+              committed = true;
+              renameSavedSongInList(name, editInput.value);
+            };
+
+            editInput.addEventListener('keydown', (e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitRename();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                committed = true;
+                editingSongListName = null;
+                renderSavedSongsSidebar();
+              }
+            });
+
+            editInput.addEventListener('blur', () => {
+              commitRename();
+            });
+
+            const confirmBtn = document.createElement('button');
+            confirmBtn.type = 'button';
+            confirmBtn.className = 'saved-song-rename-confirm-btn';
+            confirmBtn.textContent = '✓';
+            confirmBtn.title = 'Save song name';
+            confirmBtn.setAttribute('aria-label', 'Save song name');
+            confirmBtn.addEventListener('mousedown', (e) => {
+              e.preventDefault();
+              commitRename();
+            });
+
+            item.appendChild(editInput);
+            item.appendChild(confirmBtn);
+            savedSongsSidebarList.appendChild(item);
+
+            requestAnimationFrame(() => {
+              editInput.focus();
+              editInput.select();
+            });
+            return;
+          }
+
           const titleBtn = document.createElement('button');
           titleBtn.type = 'button';
           titleBtn.className = 'saved-song-title-btn';
           titleBtn.textContent = name;
-          titleBtn.title = name;
+          titleBtn.title = name + ' (click to select)';
           titleBtn.addEventListener('click', () => {
             highlightedSongName = name;
             renderSavedSongsSidebar();
             persistAll();
+          });
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'saved-song-edit-btn';
+          editBtn.textContent = '✎';
+          editBtn.title = 'Edit "' + name + '" name';
+          editBtn.setAttribute('aria-label', 'Edit ' + name);
+          editBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            highlightedSongName = name;
+            editingSongListName = name;
+            renderSavedSongsSidebar();
           });
 
           const addBtn = document.createElement('button');
@@ -1117,6 +1244,7 @@
           });
 
           item.appendChild(titleBtn);
+          item.appendChild(editBtn);
           item.appendChild(addBtn);
           item.appendChild(deleteBtn);
           savedSongsSidebarList.appendChild(item);
@@ -1172,19 +1300,31 @@
 
       function saveCurrentToSongList() {
         const entry = getActiveEditorSong();
+        const typedTitle = songTitleInput.value.trim();
         const name =
+          typedTitle ||
           (entry && entry.title && entry.title.trim()) ||
-          songTitleInput.value.trim() ||
           highlightedSongName ||
           'Saved Song';
 
+        if (entry) {
+          entry.title = name;
+          entry.lyrics = lyricsInputArea.value;
+          songTitleInput.value = name;
+        }
+
         savedSongList[name] = {
-          lyrics: entry ? lyricsInputArea.value : '',
-          chords: entry ? cloneSongObj(entry).chords : {}
+          lyrics: entry ? entry.lyrics : lyricsInputArea.value,
+          chords: entry ? cloneSongObj(entry).chords : { 0: [['']] }
         };
         highlightedSongName = name;
+
+        renderEditorSongsList();
+        refreshLiveEditorDropdown();
         renderSavedSongsSidebar();
+        updateBadges();
         persistAll();
+        flashSaveButtonFeedback();
       }
 
       function createNewSongInSongList() {
@@ -1199,6 +1339,7 @@
           chords: { 0: [['']] }
         };
         highlightedSongName = candidate;
+        editingSongListName = candidate;
         renderSavedSongsSidebar();
         persistAll();
       }
