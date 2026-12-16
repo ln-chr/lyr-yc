@@ -1651,5 +1651,66 @@
       renderAll();
     })();
   </script>
+
+  <script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+  import {
+    getDatabase,
+    ref,
+    set,
+    onValue,
+    onDisconnect,
+    serverTimestamp
+  } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "YOUR_API_KEY",
+    authDomain: "YOUR_PROJECT.firebaseapp.com",
+    databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+    projectId: "YOUR_PROJECT",
+    storageBucket: "YOUR_PROJECT.appspot.com",
+    messagingSenderId: "YOUR_SENDER_ID",
+    appId: "YOUR_APP_ID"
+  };
+
+  const ROOM_CODE = "team-alpha-9482"; // Must match your Firebase Rule
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  // 1. Register this device as 1 of the 10 allowed slots
+  const deviceId = crypto.randomUUID();
+  const myPresenceRef = ref(db, `rooms/${ROOM_CODE}/presence/${deviceId}`);
+  const connectedRef = ref(db, ".info/connected");
+
+  onValue(connectedRef, (snap) => {
+    if (snap.val() === true) {
+      onDisconnect(myPresenceRef).remove(); // Auto-frees slot when tab closes
+      set(myPresenceRef, { onlineAt: serverTimestamp() }).catch(() => {
+        alert("Room is full (10/10 people connected).");
+      });
+    }
+  });
+
+  // 2. Send an action from your existing UI
+  const stateRef = ref(db, `rooms/${ROOM_CODE}/sharedState`);
+
+  window.syncAction = function (actionName, payload = {}) {
+    set(stateRef, {
+      action: actionName,
+      payload,
+      updatedAt: Date.now()
+    });
+  };
+
+  // 3. Receive synced actions on all connected devices
+  onValue(stateRef, (snapshot) => {
+    const data = snapshot.val();
+    if (!data) return;
+
+    console.log("Synced:", data.action, data.payload);
+    // Update your existing DOM elements here based on data.action / data.payload
+  });
+</script>
+  
 </body>
 </html>
