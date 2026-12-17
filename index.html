@@ -108,7 +108,26 @@
 
       <!-- LIVE MODE PANEL (Uses Songs Inputted from Song Editor Only) -->
       <div class="gui-body live-gui-body" id="liveView" style="display: none;">
-        <div class="playlist-bar live-playlist-bar">
+        <div class="gui-toolbar">
+          <span class="gui-tag live-tag" id="livePlaylistBadge">
+            <span class="live-dot"></span>LIVE MODE — SONG EDITOR SOURCE
+          </span>
+        </div>
+
+        <div class="gui-label">Live Verse &amp; Chords Stage</div>
+        <div class="live-stage" id="liveStageBox"></div>
+
+        <!-- Clickable Section Navigator (Verse, Chorus, Bridge, etc.) Above Editor Songs -->
+        <div class="live-section-nav-wrap" id="liveSectionNavWrap">
+          <div class="live-section-nav-header">
+            <span class="gui-label inline-label">Jump to Section</span>
+            <span class="live-section-nav-hint">Click Verse, Chorus, Bridge, or any part to go directly there</span>
+          </div>
+          <div class="live-section-nav" id="liveSectionNav"></div>
+        </div>
+
+        <!-- Editor Songs Selector -->
+        <div class="playlist-bar live-playlist-bar live-playlist-bar--below-stage" id="liveEditorSongsBar">
           <div class="playlist-row">
             <label class="gui-label inline-label" for="liveEditorSongSelect">Editor Songs</label>
             <select id="liveEditorSongSelect" class="playlist-select"></select>
@@ -117,10 +136,8 @@
           </div>
         </div>
 
-        <div class="gui-toolbar">
-          <span class="gui-tag live-tag" id="livePlaylistBadge">
-            <span class="live-dot"></span>LIVE MODE — SONG EDITOR SOURCE
-          </span>
+        <!-- Section Navigation Controls Below Editor Songs -->
+        <div class="live-section-controls-bar" id="liveSectionControlsBar">
           <div class="gui-actions">
             <button type="button" class="gui-btn" id="livePrevVerseBtn">↑ Prev Section</button>
             <button type="button" class="gui-btn" id="liveNextVerseBtn">↓ Next Section</button>
@@ -128,18 +145,6 @@
             <button type="button" class="gui-btn" id="liveMoveDownBtn">Move Section Down</button>
           </div>
         </div>
-
-        <!-- Clickable Section Navigator (Verse, Chorus, Bridge, etc.) -->
-        <div class="live-section-nav-wrap">
-          <div class="live-section-nav-header">
-            <span class="gui-label inline-label">Jump to Section</span>
-            <span class="live-section-nav-hint">Click Verse, Chorus, Bridge, or any part to go directly there</span>
-          </div>
-          <div class="live-section-nav" id="liveSectionNav"></div>
-        </div>
-
-        <div class="gui-label">Live Verse &amp; Chords Stage</div>
-        <div class="live-stage" id="liveStageBox"></div>
       </div>
     </div>
 
@@ -200,8 +205,11 @@
 
   <script>
     (function () {
-      const STORAGE_KEY = 'lnchr_song_editor_and_list_v10';
+      const STORAGE_KEY = 'lnchr_song_editor_and_list_v13';
       const LEGACY_KEYS = [
+        'lnchr_song_editor_and_list_v12',
+        'lnchr_song_editor_and_list_v11',
+        'lnchr_song_editor_and_list_v10',
         'lnchr_song_editor_and_list_v9',
         'lnchr_song_editor_and_list_v8',
         'lnchr_song_editor_and_list_v7',
@@ -367,12 +375,6 @@
               savedSongList[k] = normalizeSongObj(rawList[k]);
             });
           }
-          const finalSongList =
-            Object.keys(savedSongList).length > 0
-              ? savedSongList
-              : Object.fromEntries(
-                  Object.entries(DEFAULT_SONGLIST).map(([k, v]) => [k, normalizeSongObj(v)])
-                );
 
           let editorSongs = [];
           if (Array.isArray(parsed.editorSongs)) {
@@ -390,7 +392,7 @@
               chords: normalizeSongObj(item).chords
             }));
           } else if (parsed.inLyrics === true && typeof parsed.lyricsText === 'string') {
-            const fallbackTitle = parsed.selectedPlaylistName || Object.keys(finalSongList)[0] || 'Untitled Song';
+            const fallbackTitle = parsed.selectedPlaylistName || Object.keys(savedSongList)[0] || 'Untitled Song';
             editorSongs = [
               {
                 id: 'song_migrated',
@@ -410,11 +412,11 @@
               : null;
 
           const highlightedName =
-            parsed.highlightedSongName && finalSongList[parsed.highlightedSongName]
+            parsed.highlightedSongName && savedSongList[parsed.highlightedSongName]
               ? parsed.highlightedSongName
-              : parsed.highlightedPlaylistName && finalSongList[parsed.highlightedPlaylistName]
+              : parsed.highlightedPlaylistName && savedSongList[parsed.highlightedPlaylistName]
               ? parsed.highlightedPlaylistName
-              : Object.keys(finalSongList)[0];
+              : Object.keys(savedSongList)[0] || null;
 
           const hiddenState =
             parsed.hiddenGuis && typeof parsed.hiddenGuis === 'object'
@@ -426,7 +428,7 @@
               : defaultHidden;
 
           return {
-            savedSongList: finalSongList,
+            savedSongList,
             highlightedSongName: highlightedName,
             editorSongs,
             activeEditorSongId: activeId,
@@ -992,6 +994,19 @@
         renderAll();
       }
 
+      function deleteSavedSongFromList(songName) {
+        if (!songName || !Object.prototype.hasOwnProperty.call(savedSongList, songName)) return;
+        delete savedSongList[songName];
+
+        if (highlightedSongName === songName) {
+          const remainingNames = Object.keys(savedSongList);
+          highlightedSongName = remainingNames.length > 0 ? remainingNames[0] : null;
+        }
+
+        renderSavedSongsSidebar();
+        persistAll();
+      }
+
       function removeCurrentSongFromEditor() {
         if (!activeEditorSongId) return;
         const idx = editorSongs.findIndex((item) => item.id === activeEditorSongId);
@@ -1055,6 +1070,14 @@
         savedSongsSidebarList.innerHTML = '';
         const names = Object.keys(savedSongList);
 
+        if (names.length === 0) {
+          const emptyEl = document.createElement('div');
+          emptyEl.className = 'saved-songs-empty';
+          emptyEl.textContent = 'No saved songs in Song list. Click "+ Song" or "Save Current".';
+          savedSongsSidebarList.appendChild(emptyEl);
+          return;
+        }
+
         names.forEach((name) => {
           const item = document.createElement('div');
           item.className = 'saved-song-item' + (name === highlightedSongName ? ' is-selected-song' : '');
@@ -1082,8 +1105,20 @@
             lyricsInputArea.focus();
           });
 
+          const deleteBtn = document.createElement('button');
+          deleteBtn.type = 'button';
+          deleteBtn.className = 'saved-song-delete-btn';
+          deleteBtn.textContent = '×';
+          deleteBtn.title = 'Delete "' + name + '" from Song list';
+          deleteBtn.setAttribute('aria-label', 'Delete ' + name);
+          deleteBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteSavedSongFromList(name);
+          });
+
           item.appendChild(titleBtn);
           item.appendChild(addBtn);
+          item.appendChild(deleteBtn);
           savedSongsSidebarList.appendChild(item);
         });
       }
