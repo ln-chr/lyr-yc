@@ -60,10 +60,6 @@
 
         <div class="gui-toolbar">
           <span class="gui-tag" id="activeEditorBadge">SONG EDITOR: READY</span>
-          <div class="gui-actions">
-            <button type="button" class="gui-btn" id="verseUpBtn">↑ Move Verse Up</button>
-            <button type="button" class="gui-btn" id="verseDownBtn">↓ Move Verse Down</button>
-          </div>
         </div>
 
         <!-- Per-Verse Output -->
@@ -133,16 +129,6 @@
             <select id="liveEditorSongSelect" class="playlist-select"></select>
             <button type="button" class="gui-btn" id="livePrevSongBtn">◀ Prev Song</button>
             <button type="button" class="gui-btn" id="liveNextSongBtn">Next Song ▶</button>
-          </div>
-        </div>
-
-        <!-- Section Navigation Controls Below Editor Songs -->
-        <div class="live-section-controls-bar" id="liveSectionControlsBar">
-          <div class="gui-actions">
-            <button type="button" class="gui-btn" id="livePrevVerseBtn">↑ Prev Section</button>
-            <button type="button" class="gui-btn" id="liveNextVerseBtn">↓ Next Section</button>
-            <button type="button" class="gui-btn" id="liveMoveUpBtn">Move Section Up</button>
-            <button type="button" class="gui-btn" id="liveMoveDownBtn">Move Section Down</button>
           </div>
         </div>
       </div>
@@ -333,13 +319,6 @@
       const chordsPreviewBox = document.getElementById("chordsPreviewBox");
       const lyricsInputArea = document.getElementById("lyricsInputArea");
       const liveStageBox = document.getElementById("liveStageBox");
-
-      const verseUpBtn = document.getElementById("verseUpBtn");
-      const verseDownBtn = document.getElementById("verseDownBtn");
-      const livePrevVerseBtn = document.getElementById("livePrevVerseBtn");
-      const liveNextVerseBtn = document.getElementById("liveNextVerseBtn");
-      const liveMoveUpBtn = document.getElementById("liveMoveUpBtn");
-      const liveMoveDownBtn = document.getElementById("liveMoveDownBtn");
 
       function normalizeChordGrid(raw) {
         if (Array.isArray(raw) && raw.length > 0 && Array.isArray(raw[0])) {
@@ -758,13 +737,6 @@
         return entry ? entry.chords : {};
       }
 
-      function setCurrentChordsMap(newMap) {
-        const entry = getActiveEditorSong();
-        if (entry) {
-          entry.chords = newMap;
-        }
-      }
-
       function escapeHtml(str) {
         return String(str)
           .replace(/&/g, "&amp;")
@@ -1019,15 +991,6 @@
         return groups;
       }
 
-      function serializeVerses(groups) {
-        return groups
-          .map((g) => {
-            const header = g.title ? "[" + g.title + "]" : "";
-            return [header, ...g.lines].filter(Boolean).join("\n");
-          })
-          .join("\n\n");
-      }
-
       function goToSection(idx) {
         const groups = parseVerses(lyricsInputArea.value);
         if (idx < 0 || idx >= groups.length) return;
@@ -1062,39 +1025,6 @@
           btn.addEventListener("click", () => goToSection(idx));
           liveSectionNav.appendChild(btn);
         });
-      }
-
-      function moveVerse(fromIdx, toIdx) {
-        if (!getActiveEditorSong()) return;
-        const groups = parseVerses(lyricsInputArea.value);
-        if (fromIdx < 0 || toIdx < 0 || fromIdx >= groups.length || toIdx >= groups.length) return;
-
-        const currentMap = getCurrentChordsMap();
-        const reorderedChords = {};
-        const movedGroups = [...groups];
-        const [moved] = movedGroups.splice(fromIdx, 1);
-        movedGroups.splice(toIdx, 0, moved);
-
-        const orderIndices = groups.map((_, i) => i);
-        const [movedIdx] = orderIndices.splice(fromIdx, 1);
-        orderIndices.splice(toIdx, 0, movedIdx);
-
-        orderIndices.forEach((oldIdx, newIdx) => {
-          if (currentMap[oldIdx] !== undefined) {
-            reorderedChords[newIdx] = currentMap[oldIdx];
-          }
-        });
-
-        setCurrentChordsMap(reorderedChords);
-        activeVerseIndex = toIdx;
-        activeRowIdx = 0;
-        activeColIdx = 0;
-        lyricsInputArea.value = serializeVerses(movedGroups);
-        const entry = getActiveEditorSong();
-        if (entry) entry.lyrics = lyricsInputArea.value;
-        renderAll();
-        persistActiveSongToLibrary(true);
-        broadcastLiveStateToCloud();
       }
 
       function renderEditorSongsList() {
@@ -1560,33 +1490,7 @@
           titleEl.className = "verse-card-title";
           titleEl.textContent = (idx + 1) + ". " + (group.title || ("Verse " + (idx + 1)));
 
-          const btns = document.createElement("span");
-          btns.className = "verse-card-btns";
-
-          const upBtn = document.createElement("button");
-          upBtn.type = "button";
-          upBtn.className = "tiny-btn";
-          upBtn.textContent = "↑";
-          upBtn.disabled = idx === 0 || !hasEntry;
-          upBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            moveVerse(idx, idx - 1);
-          });
-
-          const downBtn = document.createElement("button");
-          downBtn.type = "button";
-          downBtn.className = "tiny-btn";
-          downBtn.textContent = "↓";
-          downBtn.disabled = idx === groups.length - 1 || !hasEntry;
-          downBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            moveVerse(idx, idx + 1);
-          });
-
-          btns.appendChild(upBtn);
-          btns.appendChild(downBtn);
           topRow.appendChild(titleEl);
-          topRow.appendChild(btns);
 
           const verseWordGroup = document.createElement("div");
           verseWordGroup.className = "verse-word-group";
@@ -1837,29 +1741,6 @@
       nextChordStepBtn.addEventListener("click", commitCurrentChordAndProceed);
       addSlotBesideBtn.addEventListener("click", () => addSlotBeside(activeRowIdx));
       addSlotUnderBtn.addEventListener("click", addSlotUnder);
-
-      verseUpBtn.addEventListener("click", () => moveVerse(activeVerseIndex, activeVerseIndex - 1));
-      verseDownBtn.addEventListener("click", () => moveVerse(activeVerseIndex, activeVerseIndex + 1));
-      liveMoveUpBtn.addEventListener("click", () => moveVerse(activeVerseIndex, activeVerseIndex - 1));
-      liveMoveDownBtn.addEventListener("click", () => moveVerse(activeVerseIndex, activeVerseIndex + 1));
-
-      livePrevVerseBtn.addEventListener("click", () => {
-        const groups = parseVerses(lyricsInputArea.value);
-        activeVerseIndex = (activeVerseIndex - 1 + groups.length) % groups.length;
-        activeRowIdx = 0;
-        activeColIdx = 0;
-        renderAll();
-        broadcastLiveStateToCloud();
-      });
-
-      liveNextVerseBtn.addEventListener("click", () => {
-        const groups = parseVerses(lyricsInputArea.value);
-        activeVerseIndex = (activeVerseIndex + 1) % groups.length;
-        activeRowIdx = 0;
-        activeColIdx = 0;
-        renderAll();
-        broadcastLiveStateToCloud();
-      });
 
       onValue(
         songsDbRef,
