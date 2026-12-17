@@ -68,7 +68,7 @@
             <label class="gui-label inline-label" id="chordsVerseLabel" for="chordsInput">
               Chords — Verse 1
             </label>
-            <span class="chords-hint">Press <strong>Enter</strong> to proceed • Add slots <strong>beside</strong> or <strong>under</strong></span>
+            <span class="chords-hint">Press <strong>Enter</strong> to proceed • Add or remove slots <strong>beside</strong> or <strong>under</strong></span>
           </div>
 
           <div class="chord-stepper-bar">
@@ -79,8 +79,10 @@
               placeholder="Type a chord and press Enter..."
             >
             <button type="button" class="gui-btn accent" id="nextChordStepBtn">Enter / Next ↵</button>
-            <button type="button" class="gui-btn" id="addSlotBesideBtn">+ Beside</button>
-            <button type="button" class="gui-btn" id="addSlotUnderBtn">+ Under</button>
+            <button type="button" class="gui-btn" id="addSlotBesideBtn" title="Add chord slot beside">+ Beside</button>
+            <button type="button" class="gui-btn danger" id="removeChordSlotBtn" title="Remove active or last chord slot">- Slot</button>
+            <button type="button" class="gui-btn" id="addSlotUnderBtn" title="Add new chord row under">+ Under</button>
+            <button type="button" class="gui-btn danger" id="removeChordRowBtn" title="Remove chord row">- Row</button>
           </div>
 
           <div class="chords-preview" id="chordsPreviewBox"></div>
@@ -302,7 +304,9 @@
       const chordsInput = document.getElementById("chordsInput");
       const nextChordStepBtn = document.getElementById("nextChordStepBtn");
       const addSlotBesideBtn = document.getElementById("addSlotBesideBtn");
+      const removeChordSlotBtn = document.getElementById("removeChordSlotBtn");
       const addSlotUnderBtn = document.getElementById("addSlotUnderBtn");
+      const removeChordRowBtn = document.getElementById("removeChordRowBtn");
       const chordsPreviewBox = document.getElementById("chordsPreviewBox");
       const lyricsInputArea = document.getElementById("lyricsInputArea");
       const liveStageBox = document.getElementById("liveStageBox");
@@ -733,7 +737,7 @@
 
       function getGridForVerse(verseIdx) {
         const map = getCurrentChordsMap();
-        if (!map[verseIdx]) {
+        if (!Array.isArray(map[verseIdx]) || map[verseIdx].length === 0) {
           map[verseIdx] = [[""]];
         }
         return map[verseIdx];
@@ -749,6 +753,9 @@
         const grid = getGridForVerse(verseIdx);
         if (activeRowIdx < 0) activeRowIdx = 0;
         if (activeRowIdx >= grid.length) activeRowIdx = grid.length - 1;
+        if (!Array.isArray(grid[activeRowIdx]) || grid[activeRowIdx].length === 0) {
+          grid[activeRowIdx] = [""];
+        }
         if (activeColIdx < 0) activeColIdx = 0;
         if (activeColIdx >= grid[activeRowIdx].length) activeColIdx = grid[activeRowIdx].length - 1;
       }
@@ -845,18 +852,49 @@
           besideBtn.type = "button";
           besideBtn.className = "chord-chip slot-action-chip";
           besideBtn.textContent = "+ Beside";
+          besideBtn.title = "Add chord slot to Row " + (rIdx + 1);
           besideBtn.addEventListener("click", () => addSlotBeside(rIdx));
           rowWrap.appendChild(besideBtn);
 
+          const removeSlotChip = document.createElement("button");
+          removeSlotChip.type = "button";
+          removeSlotChip.className = "chord-chip slot-remove-chip";
+          removeSlotChip.textContent = "- Slot";
+          removeSlotChip.title = "Remove chord slot from Row " + (rIdx + 1);
+          removeSlotChip.addEventListener("click", () => removeSlotFromRow(rIdx));
+          rowWrap.appendChild(removeSlotChip);
+
+          if (grid.length > 1) {
+            const removeRowChip = document.createElement("button");
+            removeRowChip.type = "button";
+            removeRowChip.className = "chord-chip slot-remove-chip";
+            removeRowChip.textContent = "× Row";
+            removeRowChip.title = "Remove Row " + (rIdx + 1);
+            removeRowChip.addEventListener("click", () => removeChordRow(rIdx));
+            rowWrap.appendChild(removeRowChip);
+          }
+
           chordsPreviewBox.appendChild(rowWrap);
         });
+
+        const underActionsWrap = document.createElement("div");
+        underActionsWrap.className = "chord-row-group";
 
         const underBtn = document.createElement("button");
         underBtn.type = "button";
         underBtn.className = "chord-chip slot-action-chip under-action-chip";
         underBtn.textContent = "+ Add New Row Under";
         underBtn.addEventListener("click", () => addSlotUnder());
-        chordsPreviewBox.appendChild(underBtn);
+        underActionsWrap.appendChild(underBtn);
+
+        const removeUnderRowBtn = document.createElement("button");
+        removeUnderRowBtn.type = "button";
+        removeUnderRowBtn.className = "chord-chip slot-remove-chip under-action-chip";
+        removeUnderRowBtn.textContent = "- Remove Row";
+        removeUnderRowBtn.addEventListener("click", () => removeChordRow(activeRowIdx));
+        underActionsWrap.appendChild(removeUnderRowBtn);
+
+        chordsPreviewBox.appendChild(underActionsWrap);
       }
 
       function addSlotBeside(targetRowIdx = activeRowIdx) {
@@ -871,6 +909,36 @@
         chordsInput.focus();
       }
 
+      function removeSlotFromRow(targetRowIdx = activeRowIdx) {
+        if (!getActiveEditorSong()) return;
+        const grid = getGridForVerse(activeVerseIndex);
+        const rIdx = Math.min(Math.max(0, targetRowIdx), grid.length - 1);
+        const row = grid[rIdx];
+        if (!Array.isArray(row)) return;
+
+        if (row.length > 1) {
+          const removeIdx =
+            rIdx === activeRowIdx && activeColIdx >= 0 && activeColIdx < row.length
+              ? activeColIdx
+              : row.length - 1;
+          row.splice(removeIdx, 1);
+          activeRowIdx = rIdx;
+          activeColIdx = Math.min(removeIdx, row.length - 1);
+        } else if (grid.length > 1) {
+          grid.splice(rIdx, 1);
+          activeRowIdx = Math.min(rIdx, grid.length - 1);
+          activeColIdx = 0;
+        } else {
+          grid[0] = [""];
+          activeRowIdx = 0;
+          activeColIdx = 0;
+        }
+
+        syncAllChordDisplays(activeVerseIndex);
+        chordsInput.value = grid[activeRowIdx][activeColIdx] || "";
+        chordsInput.focus();
+      }
+
       function addSlotUnder() {
         if (!getActiveEditorSong()) return;
         const grid = getGridForVerse(activeVerseIndex);
@@ -879,6 +947,26 @@
         activeColIdx = 0;
         syncAllChordDisplays(activeVerseIndex);
         chordsInput.value = "";
+        chordsInput.focus();
+      }
+
+      function removeChordRow(targetRowIdx = activeRowIdx) {
+        if (!getActiveEditorSong()) return;
+        const grid = getGridForVerse(activeVerseIndex);
+        const rIdx = Math.min(Math.max(0, targetRowIdx), grid.length - 1);
+
+        if (grid.length > 1) {
+          grid.splice(rIdx, 1);
+          activeRowIdx = Math.min(rIdx, grid.length - 1);
+          activeColIdx = 0;
+        } else {
+          grid[0] = [""];
+          activeRowIdx = 0;
+          activeColIdx = 0;
+        }
+
+        syncAllChordDisplays(activeVerseIndex);
+        chordsInput.value = grid[activeRowIdx][activeColIdx] || "";
         chordsInput.focus();
       }
 
@@ -1727,7 +1815,9 @@
 
       nextChordStepBtn.addEventListener("click", commitCurrentChordAndProceed);
       addSlotBesideBtn.addEventListener("click", () => addSlotBeside(activeRowIdx));
+      removeChordSlotBtn.addEventListener("click", () => removeSlotFromRow(activeRowIdx));
       addSlotUnderBtn.addEventListener("click", addSlotUnder);
+      removeChordRowBtn.addEventListener("click", () => removeChordRow(activeRowIdx));
 
       onValue(
         songsDbRef,
