@@ -1824,5 +1824,134 @@
       renderAll();
     })();
   </script>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+  import { getDatabase, ref, set, remove, onValue } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBrRCKnvnmstd9K6OV_28FbXdvBTq4XuE8",
+    authDomain: "lnchr-3dbf5.firebaseapp.com",
+    databaseURL: "https://lnchr-3dbf5-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "lnchr-3dbf5",
+    storageBucket: "lnchr-3dbf5.firebasestorage.app",
+    messagingSenderId: "1097881089220",
+    appId: "1:1097881089220:web:e0f28d37dfee412c2e0591",
+    measurementId: "G-1HYHE78SD7"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+  const songsRef = ref(db, "songs");
+  const liveRef = ref(db, "liveState");
+
+  const safeKey = (name) => encodeURIComponent(String(name).trim()).replace(/\./g, "%2E");
+  const fromKey = (k) => {
+    try { return decodeURIComponent(k); } catch { return k; }
+  };
+
+  const listEl = document.getElementById("savedSongsSidebarList");
+  const newBtn = document.getElementById("sidebarNewSongBtn");
+  const saveBtn = document.getElementById("sidebarSaveCurrentBtn");
+  const titleInput = document.getElementById("songTitleInput");
+  const lyricsArea = document.getElementById("lyricsInputArea");
+
+  let latestSongs = {};
+
+  function renderDirectSongList(songsObj) {
+    if (!listEl) return;
+    const names = Object.keys(songsObj || {});
+    listEl.innerHTML = "";
+
+    if (names.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "saved-songs-empty";
+      empty.textContent = 'No saved songs in Song list. Click "+ Song" or "Save Current".';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    names.forEach((name) => {
+      const item = document.createElement("div");
+      item.className = "saved-song-item";
+
+      const titleBtn = document.createElement("button");
+      titleBtn.type = "button";
+      titleBtn.className = "saved-song-title-btn";
+      titleBtn.textContent = name;
+      titleBtn.addEventListener("click", () => {
+        if (titleInput) titleInput.value = name;
+        if (lyricsArea) lyricsArea.value = songsObj[name]?.lyrics || "";
+        set(liveRef, {
+          activeSongTitle: name,
+          lyrics: songsObj[name]?.lyrics || "",
+          updatedAt: Date.now()
+        });
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "saved-song-delete-btn";
+      delBtn.textContent = "×";
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        remove(ref(db, "songs/" + safeKey(name)));
+      });
+
+      item.appendChild(titleBtn);
+      item.appendChild(delBtn);
+      listEl.appendChild(item);
+    });
+  }
+
+  if (newBtn) {
+    newBtn.addEventListener("click", () => {
+      let n = 1;
+      while (latestSongs["New Song " + n]) n += 1;
+      const name = "New Song " + n;
+      set(ref(db, "songs/" + safeKey(name)), {
+        title: name,
+        lyrics: "[Verse 1]\n",
+        chords: { 0: [[""]] }
+      });
+    });
+  }
+
+  if (saveBtn) {
+    saveBtn.addEventListener("click", () => {
+      const name = (titleInput && titleInput.value.trim()) || "Saved Song";
+      const lyrics = lyricsArea ? lyricsArea.value : "[Verse 1]\n";
+      set(ref(db, "songs/" + safeKey(name)), {
+        title: name,
+        lyrics,
+        chords: { 0: [[""]] }
+      });
+    });
+  }
+
+  onValue(songsRef, (snap) => {
+    const raw = snap.val() || {};
+    const parsed = {};
+    Object.keys(raw).forEach((k) => {
+      const entry = raw[k] || {};
+      const title = (typeof entry.title === "string" && entry.title.trim()) || fromKey(k);
+      parsed[title] = entry;
+    });
+    latestSongs = parsed;
+    renderDirectSongList(latestSongs);
+  });
+
+  onValue(liveRef, (snap) => {
+    const live = snap.val();
+    if (!live) return;
+    if (document.activeElement !== titleInput && titleInput && live.activeSongTitle) {
+      titleInput.value = live.activeSongTitle;
+    }
+    if (document.activeElement !== lyricsArea && lyricsArea && typeof live.lyrics === "string") {
+      lyricsArea.value = live.lyrics;
+    }
+  });
+</script>
+  
 </body>
 </html>
