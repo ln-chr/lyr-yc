@@ -203,7 +203,38 @@
     </div>
   </div>
 
-  <script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+    import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBrRCKnvnmstd9K6OV_28FbXdvBTq4XuE8",
+      authDomain: "lnchr-3dbf5.firebaseapp.com",
+      databaseURL: "https://lnchr-3dbf5-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "lnchr-3dbf5",
+      storageBucket: "lnchr-3dbf5.firebasestorage.app",
+      messagingSenderId: "1097881089220",
+      appId: "1:1097881089220:web:e0f28d37dfee412c2e0591",
+      measurementId: "G-1HYHE78SD7"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const songsDbRef = ref(db, 'songs');
+    const liveDbRef = ref(db, 'liveState');
+
+    function encodeFirebaseKey(str) {
+      return encodeURIComponent(String(str)).replace(/\./g, '%2E');
+    }
+
+    function decodeFirebaseKey(key) {
+      try {
+        return decodeURIComponent(String(key));
+      } catch (err) {
+        return String(key);
+      }
+    }
+
     (function () {
       const STORAGE_KEY = 'lnchr_song_editor_and_list_v13';
       const LEGACY_KEYS = [
@@ -469,6 +500,41 @@
       let activeVerseIndex = 0;
       let activeRowIdx = 0;
       let activeColIdx = 0;
+      let isApplyingRemoteLiveState = false;
+      let hasSeededCloudSongs = false;
+
+      // Step 3: Cloud write/delete helpers for Song list and Live Mode
+      function syncSongToCloud(songName, songObj) {
+        if (!songName) return;
+        const safeKey = encodeFirebaseKey(songName);
+        set(ref(db, 'songs/' + safeKey), {
+          title: songName,
+          lyrics: songObj && typeof songObj.lyrics === 'string' ? songObj.lyrics : '',
+          chords: songObj && songObj.chords ? cloneSongObj(songObj).chords : { 0: [['']] }
+        }).catch(() => {});
+      }
+
+      function removeSongFromCloud(songName) {
+        if (!songName) return;
+        const safeKey = encodeFirebaseKey(songName);
+        set(ref(db, 'songs/' + safeKey), null).catch(() => {});
+      }
+
+      function broadcastLiveStateToCloud() {
+        if (isApplyingRemoteLiveState) return;
+        const activeSong = editorSongs.find((item) => item.id === activeEditorSongId) || null;
+        set(liveDbRef, {
+          activeSongTitle: activeSong ? activeSong.title : '',
+          editorSongsSnapshot: editorSongs.map((item) => ({
+            id: item.id,
+            title: item.title,
+            lyrics: item.lyrics,
+            chords: cloneSongObj(item).chords
+          })),
+          activeVerseIndex,
+          updatedAt: Date.now()
+        }).catch(() => {});
+      }
 
       function renderUnhideArrows() {
         const items = [
@@ -587,6 +653,7 @@
         updateBadges();
         persistAll();
         renderAll();
+        broadcastLiveStateToCloud();
         lyricsInputArea.focus();
       }
 
@@ -891,6 +958,7 @@
         activeRowIdx = 0;
         activeColIdx = 0;
         renderAll();
+        broadcastLiveStateToCloud();
       }
 
       function renderLiveSectionNav(groups) {
@@ -947,6 +1015,7 @@
         lyricsInputArea.value = serializeVerses(movedGroups);
         persistAll();
         renderAll();
+        broadcastLiveStateToCloud();
       }
 
       function renderEditorSongsList() {
@@ -995,6 +1064,7 @@
         updateBadges();
         persistAll();
         renderAll();
+        broadcastLiveStateToCloud();
       }
 
       function renameSavedSongInList(oldName, rawNewName) {
@@ -1020,10 +1090,11 @@
           targetName = trimmed + ' (' + suffix + ')';
         }
 
+        const songCopy = normalizeSongObj(savedSongList[oldName]);
         const updatedList = {};
         Object.keys(savedSongList).forEach((key) => {
           if (key === oldName) {
-            updatedList[targetName] = normalizeSongObj(savedSongList[oldName]);
+            updatedList[targetName] = songCopy;
           } else {
             updatedList[key] = normalizeSongObj(savedSongList[key]);
           }
@@ -1037,6 +1108,8 @@
         editingSongListName = null;
         renderSavedSongsSidebar();
         persistAll();
+        removeSongFromCloud(oldName);
+        syncSongToCloud(targetName, songCopy);
       }
 
       function deleteSavedSongFromList(songName) {
@@ -1054,6 +1127,7 @@
 
         renderSavedSongsSidebar();
         persistAll();
+        removeSongFromCloud(songName);
       }
 
       function removeCurrentSongFromEditor() {
@@ -1071,6 +1145,7 @@
         updateBadges();
         persistAll();
         renderAll();
+        broadcastLiveStateToCloud();
       }
 
       function addBlankEditorSong() {
@@ -1089,6 +1164,7 @@
         updateBadges();
         persistAll();
         renderAll();
+        broadcastLiveStateToCloud();
         lyricsInputArea.focus();
       }
 
@@ -1113,6 +1189,7 @@
         updateBadges();
         persistAll();
         renderAll();
+        broadcastLiveStateToCloud();
       }
 
       function flashSaveButtonFeedback() {
@@ -1296,6 +1373,7 @@
         updateBadges();
         persistAll();
         renderAll();
+        broadcastLiveStateToCloud();
       }
 
       function saveCurrentToSongList() {
@@ -1313,10 +1391,12 @@
           songTitleInput.value = name;
         }
 
-        savedSongList[name] = {
+        const songPayload = {
           lyrics: entry ? entry.lyrics : lyricsInputArea.value,
           chords: entry ? cloneSongObj(entry).chords : { 0: [['']] }
         };
+
+        savedSongList[name] = songPayload;
         highlightedSongName = name;
 
         renderEditorSongsList();
@@ -1324,6 +1404,7 @@
         renderSavedSongsSidebar();
         updateBadges();
         persistAll();
+        syncSongToCloud(name, songPayload);
         flashSaveButtonFeedback();
       }
 
@@ -1334,14 +1415,16 @@
           idx += 1;
           candidate = 'New Song ' + idx;
         }
-        savedSongList[candidate] = {
+        const newSongObj = {
           lyrics: '[Verse 1]\n',
           chords: { 0: [['']] }
         };
+        savedSongList[candidate] = newSongObj;
         highlightedSongName = candidate;
         editingSongListName = candidate;
         renderSavedSongsSidebar();
         persistAll();
+        syncSongToCloud(candidate, newSongObj);
       }
 
       function renderChordsSection(groups) {
@@ -1364,6 +1447,7 @@
               activeRowIdx = 0;
               activeColIdx = 0;
               renderAll();
+              broadcastLiveStateToCloud();
             }
           });
 
@@ -1434,6 +1518,7 @@
             activeRowIdx = 0;
             activeColIdx = 0;
             renderAll();
+            broadcastLiveStateToCloud();
           });
 
           const heading = document.createElement('div');
@@ -1594,6 +1679,7 @@
         updateBadges();
         persistAll();
         renderAll();
+        broadcastLiveStateToCloud();
       });
 
       livePrevSongBtn.addEventListener('click', () => stepEditorSongInLive(-1));
@@ -1629,6 +1715,7 @@
         activeRowIdx = 0;
         activeColIdx = 0;
         renderAll();
+        broadcastLiveStateToCloud();
       });
 
       liveNextVerseBtn.addEventListener('click', () => {
@@ -1637,6 +1724,92 @@
         activeRowIdx = 0;
         activeColIdx = 0;
         renderAll();
+        broadcastLiveStateToCloud();
+      });
+
+      // Step 4 & 5: Real-time listeners for Song list and Live Mode across devices
+      onValue(songsDbRef, (snapshot) => {
+        const val = snapshot.val();
+        if (!val || typeof val !== 'object') {
+          if (!hasSeededCloudSongs && Object.keys(savedSongList).length > 0) {
+            hasSeededCloudSongs = true;
+            Object.entries(savedSongList).forEach(([title, songObj]) => {
+              syncSongToCloud(title, songObj);
+            });
+          }
+          return;
+        }
+
+        hasSeededCloudSongs = true;
+        const cloudList = {};
+        Object.keys(val).forEach((encodedKey) => {
+          const item = val[encodedKey];
+          if (!item || typeof item !== 'object') return;
+          const title = typeof item.title === 'string' && item.title.trim()
+            ? item.title.trim()
+            : decodeFirebaseKey(encodedKey);
+          cloudList[title] = normalizeSongObj(item);
+        });
+
+        savedSongList = cloudList;
+        if (highlightedSongName && !savedSongList[highlightedSongName]) {
+          const names = Object.keys(savedSongList);
+          highlightedSongName = names.length > 0 ? names[0] : null;
+        }
+        renderSavedSongsSidebar();
+        persistAll();
+      });
+
+      onValue(liveDbRef, (snapshot) => {
+        const liveData = snapshot.val();
+        if (!liveData || typeof liveData !== 'object') return;
+        if (document.activeElement === lyricsInputArea || document.activeElement === songTitleInput) {
+          return;
+        }
+
+        isApplyingRemoteLiveState = true;
+        try {
+          if (Array.isArray(liveData.editorSongsSnapshot)) {
+            editorSongs = liveData.editorSongsSnapshot.map((item) => ({
+              id: String(item.id || ('song_' + Math.random().toString(36).slice(2, 8))),
+              title: String(item.title || 'Untitled Song'),
+              lyrics: typeof item.lyrics === 'string' ? item.lyrics : '',
+              chords: normalizeSongObj(item).chords
+            }));
+          }
+
+          if (liveData.activeSongTitle) {
+            const matched = editorSongs.find((s) => s.title === liveData.activeSongTitle);
+            if (matched) {
+              activeEditorSongId = matched.id;
+            }
+          } else if (editorSongs[0] && !editorSongs.some((s) => s.id === activeEditorSongId)) {
+            activeEditorSongId = editorSongs[0].id;
+          }
+
+          const entry = getActiveEditorSong();
+          if (entry) {
+            songTitleInput.value = entry.title;
+            lyricsInputArea.value = entry.lyrics;
+          } else {
+            songTitleInput.value = '';
+            lyricsInputArea.value = '';
+          }
+
+          if (typeof liveData.activeVerseIndex === 'number' && liveData.activeVerseIndex >= 0) {
+            activeVerseIndex = liveData.activeVerseIndex;
+          }
+          activeRowIdx = 0;
+          activeColIdx = 0;
+
+          renderEditorSongsList();
+          refreshLiveEditorDropdown();
+          updateBadges();
+          persistAll();
+          renderAll();
+        } finally {
+          isApplyingRemoteLiveState = false;
+        }
       });
 
       window.addEventListener('beforeunload', persistAll);
@@ -1651,31 +1824,5 @@
       renderAll();
     })();
   </script>
-
-<script type="module">
-  // Import the functions you need from the SDKs you need
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
-  import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js";
-  // TODO: Add SDKs for Firebase products that you want to use
-  // https://firebase.google.com/docs/web/setup#available-libraries
-
-  // Your web app's Firebase configuration
-  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
-  const firebaseConfig = {
-    apiKey: "AIzaSyBrRCKnvnmstd9K6OV_28FbXdvBTq4XuE8",
-    authDomain: "lnchr-3dbf5.firebaseapp.com",
-    databaseURL: "https://lnchr-3dbf5-default-rtdb.asia-southeast1.firebasedatabase.app",
-    projectId: "lnchr-3dbf5",
-    storageBucket: "lnchr-3dbf5.firebasestorage.app",
-    messagingSenderId: "1097881089220",
-    appId: "1:1097881089220:web:e0f28d37dfee412c2e0591",
-    measurementId: "G-1HYHE78SD7"
-  };
-
-  // Initialize Firebase
-  const app = initializeApp(firebaseConfig);
-  const analytics = getAnalytics(app);
-</script>
-  
 </body>
 </html>
