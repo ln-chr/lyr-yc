@@ -1652,105 +1652,30 @@
     })();
   </script>
 
-  <script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
-  import {
-    getDatabase,
-    ref,
-    set,
-    onValue,
-    onDisconnect,
-    serverTimestamp
-  } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-database.js";
+<script type="module">
+  // Import the functions you need from the SDKs you need
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+  import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js";
+  // TODO: Add SDKs for Firebase products that you want to use
+  // https://firebase.google.com/docs/web/setup#available-libraries
 
+  // Your web app's Firebase configuration
+  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
   const firebaseConfig = {
-  apiKey: "AIzaSyBTCXm4h1Hp3O1jgxK9ubtcUNvvJtstwgM",
-  authDomain: "lnchr-bb21d.firebaseapp.com",
-  databaseURL: "https://lnchr-bb21d-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "lnchr-bb21d",
-  storageBucket: "lnchr-bb21d.firebasestorage.app",
-  messagingSenderId: "955206755306",
-  appId: "1:955206755306:web:964a5c8b765ae60ae98893",
+    apiKey: "AIzaSyBrRCKnvnmstd9K6OV_28FbXdvBTq4XuE8",
+    authDomain: "lnchr-3dbf5.firebaseapp.com",
+    databaseURL: "https://lnchr-3dbf5-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "lnchr-3dbf5",
+    storageBucket: "lnchr-3dbf5.firebasestorage.app",
+    messagingSenderId: "1097881089220",
+    appId: "1:1097881089220:web:e0f28d37dfee412c2e0591",
+    measurementId: "G-1HYHE78SD7"
   };
 
-  const ROOM_CODE = "team-alpha-9482"; // Must match your Firebase Rule
+  // Initialize Firebase
   const app = initializeApp(firebaseConfig);
-  const db = getDatabase(app);
-
-  // 1. Register this device as 1 of the 10 allowed slots
-  const deviceId = crypto.randomUUID();
-  const myPresenceRef = ref(db, `rooms/${ROOM_CODE}/presence/${deviceId}`);
-  const connectedRef = ref(db, ".info/connected");
-
-  onValue(connectedRef, (snap) => {
-    if (snap.val() === true) {
-      onDisconnect(myPresenceRef).remove(); // Auto-frees slot when tab closes
-      set(myPresenceRef, { onlineAt: serverTimestamp() }).catch(() => {
-        alert("Room is full (10/10 people connected).");
-      });
-    }
-  });
-
-  // 2. Send an action from your existing UI
-  const stateRef = ref(db, `rooms/${ROOM_CODE}/sharedState`);
-
-  window.syncAction = function (actionName, payload = {}) {
-    set(stateRef, {
-      action: actionName,
-      payload,
-      updatedAt: Date.now()
-    });
-  };
-
-  // 3. Receive synced actions on all connected devices
-  onValue(stateRef, (snapshot) => {
-    const data = snapshot.val();
-    if (!data) return;
-
-    console.log("Synced:", data.action, data.payload);
-    // Update your existing DOM elements here based on data.action / data.payload
-  });
+  const analytics = getAnalytics(app);
 </script>
-
-  <script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-  import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
-
-  // Replace with your copied firebaseConfig
-  const firebaseConfig = {
-    apiKey: "AIzaSyBTCXm4h1Hp3O1jgxK9ubtcUNvvJtstwgM",
-    authDomain: "lnchr-bb21d.firebaseapp.com",
-    databaseURL: "https://lnchr-bb21d-default-rtdb.asia-southeast1.firebasedatabase.app",,
-    projectId: "lnchr-bb21d",
-  };
-
-  const app = initializeApp(firebaseConfig);
-  const db = getDatabase(app);
-
-  // 1. Sync Song List (Save/Update)
-  window.saveSongToCloud = function(songId, songData) {
-    set(ref(db, 'songs/' + songId), songData);
-  };
-
-  // Listen for Song List updates on all 10 devices
-  onValue(ref(db, 'songs'), (snapshot) => {
-    const allSongs = snapshot.val() || {};
-    console.log("Synced songs:", allSongs);
-    // Call your existing function to re-render the Song list UI here
-  });
-
-  // 2. Sync Live Mode (Broadcast current song/line to band/singers)
-  window.setLiveState = function(songId, verseIndex) {
-    set(ref(db, 'live'), { songId, verseIndex });
-  };
-
-  onValue(ref(db, 'live'), (snapshot) => {
-    const liveState = snapshot.val();
-    if (liveState) {
-      // Jump all devices in Live Mode to liveState.songId & liveState.verseIndex
-    }
-  });
-</script>
-
+  
 </body>
 </html>
