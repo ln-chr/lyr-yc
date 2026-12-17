@@ -236,25 +236,6 @@
     }
 
     (function () {
-      const STORAGE_KEY = "lnchr_song_editor_and_list_v14";
-      const LEGACY_KEYS = [
-        "lnchr_song_editor_and_list_v13",
-        "lnchr_song_editor_and_list_v12",
-        "lnchr_song_editor_and_list_v11",
-        "lnchr_song_editor_and_list_v10",
-        "lnchr_song_editor_and_list_v9",
-        "lnchr_song_editor_and_list_v8",
-        "lnchr_song_editor_and_list_v7",
-        "lnchr_song_editor_and_list_v6",
-        "lnchr_lyrics_and_playlist_v5",
-        "lnchr_lyrics_and_playlist_v4",
-        "lnchr_saved_playlists_v3",
-        "lnchr_saved_playlists_v2"
-      ];
-
-      // Empty by default so fresh browsers never inject unexpected songs
-      const DEFAULT_SONGLIST = {};
-
       const guiModal = document.getElementById("guiModal");
       const tabEditorBtn = document.getElementById("tabEditorBtn");
       const tabLiveBtn = document.getElementById("tabLiveBtn");
@@ -353,100 +334,12 @@
         };
       }
 
-      function readStoredPayload() {
-        const keysToTry = [STORAGE_KEY, ...LEGACY_KEYS];
-        for (let i = 0; i < keysToTry.length; i += 1) {
-          try {
-            const raw = localStorage.getItem(keysToTry[i]);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (parsed && typeof parsed === "object") return parsed;
-            }
-          } catch (err) {}
-        }
-        return null;
-      }
-
-      function loadInitialState() {
-        const parsed = readStoredPayload();
-        const defaultHidden = { editor: false, live: false, songlist: false };
-
-        if (parsed) {
-          const rawList = parsed.savedSongList || parsed.savedPlaylist || parsed.playlists;
-          const savedSongList = {};
-          if (rawList && typeof rawList === "object') {
-            Object.keys(rawList).forEach((k) => {
-              savedSongList[k] = normalizeSongObj(rawList[k]);
-            });
-          }
-
-          let editorSongs = [];
-          if (Array.isArray(parsed.editorSongs)) {
-            editorSongs = parsed.editorSongs.map((item) => ({
-              id: String(item.id || ("song_" + Math.random().toString(36).slice(2, 8))),
-              title: String(item.title || "Untitled Song"),
-              lyrics: typeof item.lyrics === "string" ? item.lyrics : "",
-              chords: normalizeSongObj(item).chords
-            }));
-          } else if (Array.isArray(parsed.lyricsEntries)) {
-            editorSongs = parsed.lyricsEntries.map((item) => ({
-              id: String(item.id || ("song_" + Math.random().toString(36).slice(2, 8))),
-              title: String(item.title || "Untitled Song"),
-              lyrics: typeof item.lyrics === "string" ? item.lyrics : "",
-              chords: normalizeSongObj(item).chords
-            }));
-          }
-
-          const rawActiveId = parsed.activeEditorSongId || parsed.activeLyricsId;
-          const activeId =
-            rawActiveId && editorSongs.some((s) => s.id === rawActiveId)
-              ? rawActiveId
-              : editorSongs[0]
-              ? editorSongs[0].id
-              : null;
-
-          const highlightedName =
-            parsed.highlightedSongName && savedSongList[parsed.highlightedSongName]
-              ? parsed.highlightedSongName
-              : Object.keys(savedSongList)[0] || null;
-
-          const hiddenState =
-            parsed.hiddenGuis && typeof parsed.hiddenGuis === "object"
-              ? {
-                  editor: Boolean(parsed.hiddenGuis.editor),
-                  live: Boolean(parsed.hiddenGuis.live),
-                  songlist: Boolean(parsed.hiddenGuis.songlist)
-                }
-              : defaultHidden;
-
-          return {
-            savedSongList,
-            highlightedSongName: highlightedName,
-            editorSongs,
-            activeEditorSongId: activeId,
-            hiddenGuis: hiddenState
-          };
-        }
-
-        const initialList = Object.fromEntries(
-          Object.entries(DEFAULT_SONGLIST).map(([k, v]) => [k, normalizeSongObj(v)])
-        );
-
-        return {
-          savedSongList: initialList,
-          highlightedSongName: null,
-          editorSongs: [],
-          activeEditorSongId: null,
-          hiddenGuis: defaultHidden
-        };
-      }
-
-      const boot = loadInitialState();
-      let savedSongList = boot.savedSongList;
-      let highlightedSongName = boot.highlightedSongName;
-      let editorSongs = boot.editorSongs;
-      let activeEditorSongId = boot.activeEditorSongId;
-      let hiddenGuis = boot.hiddenGuis;
+      // Firebase-backed state (no localStorage)
+      let savedSongList = {};
+      let highlightedSongName = null;
+      let editorSongs = [];
+      let activeEditorSongId = null;
+      let hiddenGuis = { editor: false, live: false, songlist: false };
 
       let editingSongListName = null;
       let saveFeedbackTimer = null;
@@ -514,7 +407,6 @@
           allArrow.addEventListener("click", () => {
             hiddenGuis = { editor: false, live: false, songlist: false };
             applyGuiVisibility();
-            persistAll();
           });
           guiUnhideArrowGroup.appendChild(allArrow);
           return;
@@ -560,7 +452,6 @@
         if (!Object.prototype.hasOwnProperty.call(hiddenGuis, key)) return;
         hiddenGuis[key] = Boolean(hideValue);
         applyGuiVisibility();
-        persistAll();
       }
 
       function toggleAllThreeGuis() {
@@ -572,7 +463,6 @@
           songlist: nextHiddenState
         };
         applyGuiVisibility();
-        persistAll();
       }
 
       function getActiveEditorSong() {
@@ -603,7 +493,6 @@
         renderEditorSongsList();
         refreshLiveEditorDropdown();
         updateBadges();
-        persistAll();
         renderAll();
         broadcastLiveStateToCloud();
         lyricsInputArea.focus();
@@ -619,26 +508,6 @@
         if (entry) {
           entry.chords = newMap;
         }
-      }
-
-      function persistAll() {
-        const entry = getActiveEditorSong();
-        if (entry) {
-          entry.title = songTitleInput.value.trim() || entry.title || "Untitled Song";
-          entry.lyrics = lyricsInputArea.value;
-        }
-        try {
-          localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify({
-              savedSongList,
-              highlightedSongName,
-              editorSongs,
-              activeEditorSongId,
-              hiddenGuis
-            })
-          );
-        } catch (err) {}
       }
 
       function escapeHtml(str) {
@@ -713,7 +582,7 @@
         if (verseIdx === activeVerseIndex) {
           renderChordEditor();
         }
-        persistAll();
+        broadcastLiveStateToCloud();
       }
 
       function renderChordEditor() {
@@ -965,7 +834,6 @@
         activeRowIdx = 0;
         activeColIdx = 0;
         lyricsInputArea.value = serializeVerses(movedGroups);
-        persistAll();
         renderAll();
         broadcastLiveStateToCloud();
       }
@@ -1013,7 +881,6 @@
         refreshLiveEditorDropdown();
         renderSavedSongsSidebar();
         updateBadges();
-        persistAll();
         renderAll();
         broadcastLiveStateToCloud();
       }
@@ -1058,7 +925,6 @@
 
         editingSongListName = null;
         renderSavedSongsSidebar();
-        persistAll();
         removeSongFromCloud(oldName);
         syncSongToCloud(targetName, songCopy);
       }
@@ -1077,7 +943,6 @@
         }
 
         renderSavedSongsSidebar();
-        persistAll();
         removeSongFromCloud(songName);
       }
 
@@ -1094,7 +959,6 @@
         refreshLiveEditorDropdown();
         renderSavedSongsSidebar();
         updateBadges();
-        persistAll();
         renderAll();
         broadcastLiveStateToCloud();
       }
@@ -1113,7 +977,6 @@
         renderEditorSongsList();
         refreshLiveEditorDropdown();
         updateBadges();
-        persistAll();
         renderAll();
         broadcastLiveStateToCloud();
         lyricsInputArea.focus();
@@ -1138,7 +1001,6 @@
         renderEditorSongsList();
         refreshLiveEditorDropdown();
         updateBadges();
-        persistAll();
         renderAll();
         broadcastLiveStateToCloud();
       }
@@ -1232,7 +1094,6 @@
           titleBtn.addEventListener("click", () => {
             highlightedSongName = name;
             renderSavedSongsSidebar();
-            persistAll();
           });
 
           const editBtn = document.createElement("button");
@@ -1322,7 +1183,6 @@
         renderEditorSongsList();
         refreshLiveEditorDropdown();
         updateBadges();
-        persistAll();
         renderAll();
         broadcastLiveStateToCloud();
       }
@@ -1354,7 +1214,6 @@
         refreshLiveEditorDropdown();
         renderSavedSongsSidebar();
         updateBadges();
-        persistAll();
         syncSongToCloud(name, songPayload);
         flashSaveButtonFeedback();
       }
@@ -1374,7 +1233,6 @@
         highlightedSongName = candidate;
         editingSongListName = candidate;
         renderSavedSongsSidebar();
-        persistAll();
         syncSongToCloud(candidate, newSongObj);
       }
 
@@ -1597,7 +1455,7 @@
           renderEditorSongsList();
           refreshLiveEditorDropdown();
           updateBadges();
-          persistAll();
+          broadcastLiveStateToCloud();
         }
       });
 
@@ -1618,8 +1476,8 @@
         } else {
           entry.lyrics = lyricsInputArea.value;
         }
-        persistAll();
         renderAll();
+        broadcastLiveStateToCloud();
       });
 
       liveEditorSongSelect.addEventListener("change", () => {
@@ -1628,7 +1486,6 @@
         syncEditorToActiveSong();
         renderEditorSongsList();
         updateBadges();
-        persistAll();
         renderAll();
         broadcastLiveStateToCloud();
       });
@@ -1686,7 +1543,6 @@
             savedSongList = {};
             highlightedSongName = null;
             renderSavedSongsSidebar();
-            persistAll();
             return;
           }
 
@@ -1707,7 +1563,6 @@
             highlightedSongName = names.length > 0 ? names[0] : null;
           }
           renderSavedSongsSidebar();
-          persistAll();
         },
         (err) => console.error("Firebase songs listener error:", err)
       );
@@ -1716,7 +1571,17 @@
         liveDbRef,
         (snapshot) => {
           const liveData = snapshot.val();
-          if (!liveData || typeof liveData !== "object") return;
+          if (!liveData || typeof liveData !== "object") {
+            editorSongs = [];
+            activeEditorSongId = null;
+            activeVerseIndex = 0;
+            renderEditorSongsList();
+            refreshLiveEditorDropdown();
+            updateBadges();
+            renderAll();
+            return;
+          }
+
           if (document.activeElement === lyricsInputArea || document.activeElement === songTitleInput) {
             return;
           }
@@ -1730,6 +1595,8 @@
                 lyrics: typeof item.lyrics === "string" ? item.lyrics : "",
                 chords: normalizeSongObj(item).chords
               }));
+            } else {
+              editorSongs = [];
             }
 
             if (liveData.activeSongTitle) {
@@ -1739,6 +1606,8 @@
               }
             } else if (editorSongs[0] && !editorSongs.some((s) => s.id === activeEditorSongId)) {
               activeEditorSongId = editorSongs[0].id;
+            } else if (editorSongs.length === 0) {
+              activeEditorSongId = null;
             }
 
             const entry = getActiveEditorSong();
@@ -1752,6 +1621,8 @@
 
             if (typeof liveData.activeVerseIndex === "number" && liveData.activeVerseIndex >= 0) {
               activeVerseIndex = liveData.activeVerseIndex;
+            } else {
+              activeVerseIndex = 0;
             }
             activeRowIdx = 0;
             activeColIdx = 0;
@@ -1759,7 +1630,6 @@
             renderEditorSongsList();
             refreshLiveEditorDropdown();
             updateBadges();
-            persistAll();
             renderAll();
           } finally {
             isApplyingRemoteLiveState = false;
@@ -1768,15 +1638,12 @@
         (err) => console.error("Firebase liveState listener error:", err)
       );
 
-      window.addEventListener("beforeunload", persistAll);
-
       applyGuiVisibility();
       syncEditorToActiveSong();
       renderEditorSongsList();
       refreshLiveEditorDropdown();
       renderSavedSongsSidebar();
       updateBadges();
-      persistAll();
       renderAll();
     })();
   </script>
