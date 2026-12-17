@@ -201,7 +201,7 @@
         </div>
       </aside>
 
-      <!-- GUI 4: Daily Setlist (Chosen Songs Stocked Per Day in Firebase) -->
+      <!-- GUI 4: Daily Setlist (Choose Songs from Song list Per Day in Firebase) -->
       <aside class="sidebar sidebar-daily" id="sidebarDaily">
         <div class="sidebar-top">
           <button type="button" class="sidebar-open-btn" id="openDailyBtn">Daily Setlist</button>
@@ -213,7 +213,10 @@
         <div class="sidebar-drawer daily-sidebar-drawer" id="drawerDaily" style="display: none;">
           <div class="daily-controls-row">
             <input type="date" id="dailyDateInput" class="daily-date-input" aria-label="Setlist date">
-            <button type="button" class="gui-btn accent mini-save-btn" id="addToDailyBtn">+ Stock Song</button>
+          </div>
+          <div class="daily-controls-row">
+            <select id="dailySongSelect" class="daily-song-select" aria-label="Choose song from Song list"></select>
+            <button type="button" class="gui-btn accent mini-save-btn" id="addToDailyBtn">+ Add</button>
           </div>
           <div class="saved-songs-list" id="dailySongsList"></div>
         </div>
@@ -298,6 +301,7 @@
       const drawerDaily = document.getElementById("drawerDaily");
 
       const dailyDateInput = document.getElementById("dailyDateInput");
+      const dailySongSelect = document.getElementById("dailySongSelect");
       const addToDailyBtn = document.getElementById("addToDailyBtn");
       const dailySongsList = document.getElementById("dailySongsList");
 
@@ -454,16 +458,51 @@
         );
       }
 
-      function addSongToDailySetlist() {
-        const candidateTitle =
+      function refreshDailySongDropdown() {
+        if (!dailySongSelect) return;
+        const prevSelected = dailySongSelect.value;
+        const names = Object.keys(savedSongList);
+        dailySongSelect.innerHTML = "";
+
+        if (names.length === 0) {
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = "(No songs in Song list yet)";
+          dailySongSelect.appendChild(opt);
+          dailySongSelect.disabled = true;
+          if (addToDailyBtn) addToDailyBtn.disabled = true;
+          return;
+        }
+
+        dailySongSelect.disabled = false;
+        if (addToDailyBtn) addToDailyBtn.disabled = false;
+
+        names.forEach((name) => {
+          const opt = document.createElement("option");
+          opt.value = name;
+          opt.textContent = name;
+          dailySongSelect.appendChild(opt);
+        });
+
+        if (prevSelected && savedSongList[prevSelected]) {
+          dailySongSelect.value = prevSelected;
+        } else if (highlightedSongName && savedSongList[highlightedSongName]) {
+          dailySongSelect.value = highlightedSongName;
+        } else {
+          dailySongSelect.value = names[0];
+        }
+      }
+
+      function addChosenSongToDailySetlist() {
+        const chosenTitle =
+          (dailySongSelect && dailySongSelect.value) ||
           highlightedSongName ||
-          (songTitleInput && songTitleInput.value.trim()) ||
           Object.keys(savedSongList)[0] ||
           "";
-        if (!candidateTitle) return;
+        if (!chosenTitle) return;
 
-        if (!dailyStockedSongs.includes(candidateTitle)) {
-          dailyStockedSongs = [...dailyStockedSongs, candidateTitle];
+        if (!dailyStockedSongs.includes(chosenTitle)) {
+          dailyStockedSongs = [...dailyStockedSongs, chosenTitle];
           saveDailyListToCloud(selectedDailyDate, dailyStockedSongs);
           renderDailySongsList();
         }
@@ -482,7 +521,7 @@
         if (dailyStockedSongs.length === 0) {
           const empty = document.createElement("div");
           empty.className = "saved-songs-empty";
-          empty.textContent = `No songs stocked for ${selectedDailyDate}. Select a song and click "+ Stock Song".`;
+          empty.textContent = `No songs chosen for ${selectedDailyDate}. Pick one from Song list and click "+ Add".`;
           dailySongsList.appendChild(empty);
           return;
         }
@@ -1025,6 +1064,7 @@
         renderEditorSongsList();
         refreshLiveEditorDropdown();
         renderSavedSongsSidebar();
+        refreshDailySongDropdown();
         updateBadges();
         renderAll();
         broadcastLiveStateToCloud();
@@ -1034,6 +1074,7 @@
         if (!oldName || !Object.prototype.hasOwnProperty.call(savedSongList, oldName)) {
           editingSongListName = null;
           renderSavedSongsSidebar();
+          refreshDailySongDropdown();
           return;
         }
 
@@ -1041,6 +1082,7 @@
         if (!trimmed || trimmed === oldName) {
           editingSongListName = null;
           renderSavedSongsSidebar();
+          refreshDailySongDropdown();
           return;
         }
 
@@ -1068,8 +1110,15 @@
           highlightedSongName = targetName;
         }
 
+        if (dailyStockedSongs.includes(oldName)) {
+          dailyStockedSongs = dailyStockedSongs.map((s) => (s === oldName ? targetName : s));
+          saveDailyListToCloud(selectedDailyDate, dailyStockedSongs);
+          renderDailySongsList();
+        }
+
         editingSongListName = null;
         renderSavedSongsSidebar();
+        refreshDailySongDropdown();
         removeSongFromCloud(oldName);
         syncSongToCloud(targetName, songCopy);
       }
@@ -1088,6 +1137,7 @@
         }
 
         renderSavedSongsSidebar();
+        refreshDailySongDropdown();
         removeSongFromCloud(songName);
       }
 
@@ -1239,6 +1289,7 @@
           titleBtn.addEventListener("click", () => {
             highlightedSongName = name;
             renderSavedSongsSidebar();
+            refreshDailySongDropdown();
           });
 
           const editBtn = document.createElement("button");
@@ -1358,6 +1409,7 @@
         renderEditorSongsList();
         refreshLiveEditorDropdown();
         renderSavedSongsSidebar();
+        refreshDailySongDropdown();
         updateBadges();
         syncSongToCloud(name, songPayload);
         flashSaveButtonFeedback();
@@ -1378,6 +1430,7 @@
         highlightedSongName = candidate;
         editingSongListName = candidate;
         renderSavedSongsSidebar();
+        refreshDailySongDropdown();
         syncSongToCloud(candidate, newSongObj);
       }
 
@@ -1526,6 +1579,7 @@
         renderEditorSongsList();
         refreshLiveEditorDropdown();
         renderSavedSongsSidebar();
+        refreshDailySongDropdown();
         updateBadges();
         renderAll();
       }
@@ -1610,7 +1664,7 @@
       }
 
       if (addToDailyBtn) {
-        addToDailyBtn.addEventListener("click", addSongToDailySetlist);
+        addToDailyBtn.addEventListener("click", addChosenSongToDailySetlist);
       }
 
       sidebarSaveCurrentBtn.addEventListener("click", saveCurrentToSongList);
@@ -1715,6 +1769,7 @@
             savedSongList = {};
             highlightedSongName = null;
             renderSavedSongsSidebar();
+            refreshDailySongDropdown();
             return;
           }
 
@@ -1735,6 +1790,7 @@
             highlightedSongName = names.length > 0 ? names[0] : null;
           }
           renderSavedSongsSidebar();
+          refreshDailySongDropdown();
         },
         (err) => console.error("Firebase songs listener error:", err)
       );
@@ -1816,6 +1872,7 @@
       renderEditorSongsList();
       refreshLiveEditorDropdown();
       renderSavedSongsSidebar();
+      refreshDailySongDropdown();
       renderDailySongsList();
       updateBadges();
       renderAll();
