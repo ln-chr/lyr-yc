@@ -42,7 +42,7 @@
           <div class="editor-songs-list" id="editorSongsList"></div>
         </div>
 
-        <!-- Song Editor Controls (Only Song list Sends Saved Songs to Song Editor) -->
+        <!-- Song Editor Controls -->
         <div class="playlist-bar">
           <div class="playlist-row">
             <label class="gui-label inline-label" for="songTitleInput">Song Title</label>
@@ -96,13 +96,13 @@
 
         <!-- Editable Lyrics Input Below -->
         <label class="gui-label" for="lyricsInputArea">
-          Editable Lyrics Input (separate verses with a blank line or [Verse / Chorus / Bridge] tag)
+          Editable Lyrics Input (auto-saves to Song list &amp; Daily Setlist as you type)
         </label>
         <textarea
           id="lyricsInputArea"
           class="lyrics-input"
           rows="4"
-          placeholder="Type or edit lyrics here, or use Song list to send a saved song into Song Editor..."
+          placeholder="Type or edit lyrics here—changes automatically save to Song list and Daily Setlist..."
         ></textarea>
       </div>
 
@@ -117,7 +117,7 @@
         <div class="gui-label">Live Verse &amp; Chords Stage</div>
         <div class="live-stage" id="liveStageBox"></div>
 
-        <!-- Clickable Section Navigator (Verse, Chorus, Bridge, etc.) Above Editor Songs -->
+        <!-- Clickable Section Navigator -->
         <div class="live-section-nav-wrap" id="liveSectionNavWrap">
           <div class="live-section-nav-header">
             <span class="gui-label inline-label">Jump to Section</span>
@@ -163,7 +163,7 @@
           </div>
         </div>
         <div class="sidebar-drawer" id="drawerEditor" style="display: none;">
-          Click <strong>Song Editor</strong> to see, select, and edit songs. Only <strong>Song list</strong> sends saved songs into Song Editor.
+          Click <strong>Song Editor</strong> to see, select, and edit songs. Lyrics and chords auto-save to <strong>Song list</strong> and stay available in <strong>Daily Setlist</strong>.
         </div>
       </aside>
 
@@ -183,7 +183,7 @@
         </div>
       </aside>
 
-      <!-- GUI 3: Song list GUI (Sole Source to Give a Song to Song Editor) -->
+      <!-- GUI 3: Song list GUI -->
       <aside class="sidebar sidebar-songlist" id="sidebarSongList">
         <div class="sidebar-top">
           <button type="button" class="sidebar-open-btn" id="openSongListBtn">Song list</button>
@@ -201,7 +201,7 @@
         </div>
       </aside>
 
-      <!-- GUI 4: Daily Setlist (Choose Songs from Song list Per Day in Firebase) -->
+      <!-- GUI 4: Daily Setlist -->
       <aside class="sidebar sidebar-daily" id="sidebarDaily">
         <div class="sidebar-top">
           <button type="button" class="sidebar-open-btn" id="openDailyBtn">Daily Setlist</button>
@@ -385,6 +385,7 @@
 
       let editingSongListName = null;
       let saveFeedbackTimer = null;
+      let cloudSongSaveTimer = null;
 
       let activeVerseIndex = 0;
       let activeRowIdx = 0;
@@ -395,14 +396,75 @@
         dailyDateInput.value = selectedDailyDate;
       }
 
-      function syncSongToCloud(songName, songObj) {
+      function syncSongToCloud(songName, songObj, immediate = false) {
         if (!songName) return;
         const safeKey = encodeFirebaseKey(songName);
-        set(ref(db, "songs/" + safeKey), {
+        const payload = {
           title: songName,
           lyrics: songObj && typeof songObj.lyrics === "string" ? songObj.lyrics : "",
           chords: songObj && songObj.chords ? cloneSongObj(songObj).chords : { 0: [[""]] }
-        }).catch((err) => console.error("Firebase song write failed:", err));
+        };
+
+        const writeNow = () => {
+          set(ref(db, "songs/" + safeKey), payload).catch((err) =>
+            console.error("Firebase song write failed:", err)
+          );
+        };
+
+        if (immediate) {
+          if (cloudSongSaveTimer) clearTimeout(cloudSongSaveTimer);
+          writeNow();
+          return;
+        }
+
+        if (cloudSongSaveTimer) clearTimeout(cloudSongSaveTimer);
+        cloudSongSaveTimer = setTimeout(writeNow, 350);
+      }
+
+      function persistActiveSongToLibrary(immediateCloud = false) {
+        const entry = getActiveEditorSong();
+        if (!entry) return;
+
+        const title = (songTitleInput.value || entry.title || "").trim();
+        if (!title) return;
+
+        const oldTitle = entry.title && entry.title.trim() ? entry.title.trim() : null;
+        if (oldTitle && oldTitle !== title && Object.prototype.hasOwnProperty.call(savedSongList, oldTitle)) {
+          const oldCopy = normalizeSongObj(savedSongList[oldTitle]);
+          const rebuilt = {};
+          Object.keys(savedSongList).forEach((k) => {
+            if (k === oldTitle) {
+              rebuilt[title] = oldCopy;
+            } else {
+              rebuilt[k] = normalizeSongObj(savedSongList[k]);
+            }
+          });
+          savedSongList = rebuilt;
+          if (highlightedSongName === oldTitle) highlightedSongName = title;
+          if (dailyStockedSongs.includes(oldTitle)) {
+            dailyStockedSongs = dailyStockedSongs.map((s) => (s === oldTitle ? title : s));
+            saveDailyListToCloud(selectedDailyDate, dailyStockedSongs);
+            renderDailySongsList();
+          }
+          removeSongFromCloud(oldTitle);
+        }
+
+        entry.title = title;
+        entry.lyrics = lyricsInputArea.value;
+
+        const songCopy = {
+          lyrics: entry.lyrics,
+          chords: cloneSongObj(entry).chords
+        };
+
+        savedSongList[title] = songCopy;
+        if (!highlightedSongName || highlightedSongName === title) {
+          highlightedSongName = title;
+        }
+
+        renderSavedSongsSidebar();
+        refreshDailySongDropdown();
+        syncSongToCloud(title, songCopy, immediateCloud);
       }
 
       function removeSongFromCloud(songName) {
@@ -494,6 +556,7 @@
       }
 
       function addChosenSongToDailySetlist() {
+        persistActiveSongToLibrary(true);
         const chosenTitle =
           (dailySongSelect && dailySongSelect.value) ||
           highlightedSongName ||
@@ -660,6 +723,13 @@
           songTitleInput.value = "";
           lyricsInputArea.value = "";
         } else {
+          const libEntry = savedSongList[entry.title] ? normalizeSongObj(savedSongList[entry.title]) : null;
+          if (libEntry && libEntry.lyrics) {
+            entry.lyrics = libEntry.lyrics;
+          }
+          if (libEntry && libEntry.chords && Object.keys(libEntry.chords).length > 0) {
+            entry.chords = cloneSongObj(libEntry).chords;
+          }
           songTitleInput.value = entry.title;
           lyricsInputArea.value = entry.lyrics;
         }
@@ -670,6 +740,7 @@
 
       function selectEditorSongForEditing(id) {
         if (!id) return;
+        persistActiveSongToLibrary(true);
         const exists = editorSongs.some((item) => item.id === id);
         if (!exists) return;
         activeEditorSongId = id;
@@ -766,6 +837,7 @@
         if (verseIdx === activeVerseIndex) {
           renderChordEditor();
         }
+        persistActiveSongToLibrary(false);
         broadcastLiveStateToCloud();
       }
 
@@ -892,7 +964,7 @@
             {
               title: "No Song in Song Editor",
               kind: "section",
-              lines: ['(Use Song list to click "Add to Editor", or type lyrics below)']
+              lines: ['(Click a song in Daily Setlist or Song list, or type lyrics below)']
             }
           ];
         }
@@ -972,7 +1044,7 @@
         if (!getActiveEditorSong()) {
           const note = document.createElement("span");
           note.className = "live-section-empty-note";
-          note.textContent = "No song in Song Editor yet — use Song list to add a song to Song Editor.";
+          note.textContent = "No song in Song Editor yet — use Song list or Daily Setlist to add a song to Song Editor.";
           liveSectionNav.appendChild(note);
           return;
         }
@@ -1018,7 +1090,10 @@
         activeRowIdx = 0;
         activeColIdx = 0;
         lyricsInputArea.value = serializeVerses(movedGroups);
+        const entry = getActiveEditorSong();
+        if (entry) entry.lyrics = lyricsInputArea.value;
         renderAll();
+        persistActiveSongToLibrary(true);
         broadcastLiveStateToCloud();
       }
 
@@ -1030,7 +1105,7 @@
         if (editorSongs.length === 0) {
           const emptyNote = document.createElement("span");
           emptyNote.className = "editor-songs-empty";
-          emptyNote.textContent = 'No songs in Song Editor right now. Click "Add to Editor" in Song list or "+ New Editor Song".';
+          emptyNote.textContent = 'No songs in Song Editor right now. Click a song in Song list or Daily Setlist, or click "+ New Editor Song".';
           editorSongsList.appendChild(emptyNote);
           return;
         }
@@ -1050,6 +1125,7 @@
 
       function giveSongListSongToEditor(songName) {
         if (!songName || !savedSongList[songName]) return;
+        persistActiveSongToLibrary(true);
         const source = normalizeSongObj(savedSongList[songName]);
         const newEntry = {
           id: "song_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
@@ -1110,6 +1186,14 @@
           highlightedSongName = targetName;
         }
 
+        editorSongs.forEach((item) => {
+          if (item.title === oldName) item.title = targetName;
+        });
+        const active = getActiveEditorSong();
+        if (active && active.title === targetName) {
+          songTitleInput.value = targetName;
+        }
+
         if (dailyStockedSongs.includes(oldName)) {
           dailyStockedSongs = dailyStockedSongs.map((s) => (s === oldName ? targetName : s));
           saveDailyListToCloud(selectedDailyDate, dailyStockedSongs);
@@ -1117,10 +1201,14 @@
         }
 
         editingSongListName = null;
+        renderEditorSongsList();
+        refreshLiveEditorDropdown();
         renderSavedSongsSidebar();
         refreshDailySongDropdown();
+        updateBadges();
         removeSongFromCloud(oldName);
-        syncSongToCloud(targetName, songCopy);
+        syncSongToCloud(targetName, songCopy, true);
+        broadcastLiveStateToCloud();
       }
 
       function deleteSavedSongFromList(songName) {
@@ -1142,6 +1230,7 @@
       }
 
       function removeCurrentSongFromEditor() {
+        persistActiveSongToLibrary(true);
         if (!activeEditorSongId) return;
         const idx = editorSongs.findIndex((item) => item.id === activeEditorSongId);
         if (idx !== -1) {
@@ -1153,22 +1242,26 @@
         renderEditorSongsList();
         refreshLiveEditorDropdown();
         renderSavedSongsSidebar();
+        refreshDailySongDropdown();
         updateBadges();
         renderAll();
         broadcastLiveStateToCloud();
       }
 
       function addBlankEditorSong() {
+        persistActiveSongToLibrary(true);
         const title = songTitleInput.value.trim() || ("Editor Song " + (editorSongs.length + 1));
+        const existingSaved = savedSongList[title] ? normalizeSongObj(savedSongList[title]) : null;
         const newEntry = {
           id: "song_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
           title,
-          lyrics: "[Verse 1]\n",
-          chords: { 0: [[""]] }
+          lyrics: existingSaved ? existingSaved.lyrics : "[Verse 1]\n",
+          chords: existingSaved ? cloneSongObj(existingSaved).chords : { 0: [[""]] }
         };
         editorSongs.push(newEntry);
         activeEditorSongId = newEntry.id;
         syncEditorToActiveSong();
+        persistActiveSongToLibrary(true);
         renderEditorSongsList();
         refreshLiveEditorDropdown();
         updateBadges();
@@ -1193,6 +1286,7 @@
           entry.title = title;
           entry.lyrics = lyricsInputArea.value;
         }
+        persistActiveSongToLibrary(true);
         renderEditorSongsList();
         refreshLiveEditorDropdown();
         updateBadges();
@@ -1371,6 +1465,7 @@
 
       function stepEditorSongInLive(delta) {
         if (editorSongs.length <= 1) return;
+        persistActiveSongToLibrary(true);
         const currIdx = editorSongs.findIndex((item) => item.id === activeEditorSongId);
         const safeIdx = currIdx === -1 ? 0 : currIdx;
         const nextIdx = (safeIdx + delta + editorSongs.length) % editorSongs.length;
@@ -1411,7 +1506,7 @@
         renderSavedSongsSidebar();
         refreshDailySongDropdown();
         updateBadges();
-        syncSongToCloud(name, songPayload);
+        syncSongToCloud(name, songPayload, true);
         flashSaveButtonFeedback();
       }
 
@@ -1431,7 +1526,7 @@
         editingSongListName = candidate;
         renderSavedSongsSidebar();
         refreshDailySongDropdown();
-        syncSongToCloud(candidate, newSongObj);
+        syncSongToCloud(candidate, newSongObj, true);
       }
 
       function renderChordsSection(groups) {
@@ -1629,6 +1724,7 @@
       tabEditorBtn.addEventListener("click", () => showGui("editor"));
       tabLiveBtn.addEventListener("click", () => showGui("live"));
       closeGuiBtn.addEventListener("click", () => {
+        persistActiveSongToLibrary(true);
         guiModal.style.display = "none";
       });
 
@@ -1677,10 +1773,10 @@
       songTitleInput.addEventListener("input", () => {
         const entry = getActiveEditorSong();
         if (entry) {
-          entry.title = songTitleInput.value;
           renderEditorSongsList();
           refreshLiveEditorDropdown();
           updateBadges();
+          persistActiveSongToLibrary(false);
           broadcastLiveStateToCloud();
         }
       });
@@ -1688,12 +1784,14 @@
       lyricsInputArea.addEventListener("input", () => {
         let entry = getActiveEditorSong();
         if (!entry) {
+          const fallbackTitle = songTitleInput.value.trim() || highlightedSongName || "Untitled Song";
           entry = {
             id: "song_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
-            title: songTitleInput.value.trim() || "Untitled Song",
+            title: fallbackTitle,
             lyrics: lyricsInputArea.value,
             chords: { 0: [[""]] }
           };
+          songTitleInput.value = fallbackTitle;
           editorSongs.push(entry);
           activeEditorSongId = entry.id;
           renderEditorSongsList();
@@ -1703,11 +1801,13 @@
           entry.lyrics = lyricsInputArea.value;
         }
         renderAll();
+        persistActiveSongToLibrary(false);
         broadcastLiveStateToCloud();
       });
 
       liveEditorSongSelect.addEventListener("change", () => {
         if (!liveEditorSongSelect.value) return;
+        persistActiveSongToLibrary(true);
         activeEditorSongId = liveEditorSongSelect.value;
         syncEditorToActiveSong();
         renderEditorSongsList();
@@ -1840,6 +1940,10 @@
 
             const entry = getActiveEditorSong();
             if (entry) {
+              const libEntry = savedSongList[entry.title] ? normalizeSongObj(savedSongList[entry.title]) : null;
+              if (libEntry && libEntry.lyrics) {
+                entry.lyrics = libEntry.lyrics;
+              }
               songTitleInput.value = entry.title;
               lyricsInputArea.value = entry.lyrics;
             } else {
