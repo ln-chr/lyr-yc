@@ -13,8 +13,8 @@
         <h2 class="logo">Proverbs 16:3</h2>
       </div>
       <div class="gui-visibility-bar" id="guiVisibilityBar">
-        <button type="button" class="gui-visibility-btn" id="toggleAllGuisBtn" title="Slide out or unslide all 3 GUIs (Alt+H)">
-          Hide All 3
+        <button type="button" class="gui-visibility-btn" id="toggleAllGuisBtn" title="Slide out or unslide all GUIs (Alt+H)">
+          Hide All
         </button>
       </div>
     </div>
@@ -151,7 +151,7 @@
     <!-- Compact Unslide Arrow Positioned Beside the GUIs -->
     <div class="gui-unhide-arrow-group" id="guiUnhideArrowGroup" style="display: none;"></div>
 
-    <!-- Right / Mobile Dock Stack for the 3 GUIs -->
+    <!-- Right / Mobile Dock Stack for the GUIs -->
     <div class="gui-dock-stack" id="guiDockStack">
       <!-- GUI 1: Song Editor -->
       <aside class="sidebar sidebar-editor" id="sidebarEditor">
@@ -200,6 +200,24 @@
           <div class="saved-songs-list" id="savedSongsSidebarList"></div>
         </div>
       </aside>
+
+      <!-- GUI 4: Daily Setlist (Chosen Songs Stocked Per Day in Firebase) -->
+      <aside class="sidebar sidebar-daily" id="sidebarDaily">
+        <div class="sidebar-top">
+          <button type="button" class="sidebar-open-btn" id="openDailyBtn">Daily Setlist</button>
+          <div class="sidebar-top-actions">
+            <button type="button" class="sidebar-hide-btn" id="hideDailyBtn" title="Slide Daily Setlist right">Hide</button>
+            <button type="button" class="sidebar-plus-btn" id="plusDailyBtn" title="Toggle drawer">+</button>
+          </div>
+        </div>
+        <div class="sidebar-drawer daily-sidebar-drawer" id="drawerDaily" style="display: none;">
+          <div class="daily-controls-row">
+            <input type="date" id="dailyDateInput" class="daily-date-input" aria-label="Setlist date">
+            <button type="button" class="gui-btn accent mini-save-btn" id="addToDailyBtn">+ Stock Song</button>
+          </div>
+          <div class="saved-songs-list" id="dailySongsList"></div>
+        </div>
+      </aside>
     </div>
   </div>
 
@@ -235,6 +253,14 @@
       }
     }
 
+    function getTodayDateString() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
     (function () {
       const guiModal = document.getElementById("guiModal");
       const tabEditorBtn = document.getElementById("tabEditorBtn");
@@ -247,24 +273,33 @@
       const sidebarEditor = document.getElementById("sidebarEditor");
       const sidebarLive = document.getElementById("sidebarLive");
       const sidebarSongList = document.getElementById("sidebarSongList");
+      const sidebarDaily = document.getElementById("sidebarDaily");
 
       const guiUnhideArrowGroup = document.getElementById("guiUnhideArrowGroup");
 
       const hideEditorBtn = document.getElementById("hideEditorBtn");
       const hideLiveBtn = document.getElementById("hideLiveBtn");
       const hideSongListBtn = document.getElementById("hideSongListBtn");
+      const hideDailyBtn = document.getElementById("hideDailyBtn");
       const toggleAllGuisBtn = document.getElementById("toggleAllGuisBtn");
 
       const openEditorBtn = document.getElementById("openEditorBtn");
       const openLiveBtn = document.getElementById("openLiveBtn");
       const openSongListBtn = document.getElementById("openSongListBtn");
+      const openDailyBtn = document.getElementById("openDailyBtn");
 
       const plusEditorBtn = document.getElementById("plusEditorBtn");
       const plusLiveBtn = document.getElementById("plusLiveBtn");
       const plusSongListBtn = document.getElementById("plusSongListBtn");
+      const plusDailyBtn = document.getElementById("plusDailyBtn");
       const drawerEditor = document.getElementById("drawerEditor");
       const drawerLive = document.getElementById("drawerLive");
       const drawerSongList = document.getElementById("drawerSongList");
+      const drawerDaily = document.getElementById("drawerDaily");
+
+      const dailyDateInput = document.getElementById("dailyDateInput");
+      const addToDailyBtn = document.getElementById("addToDailyBtn");
+      const dailySongsList = document.getElementById("dailySongsList");
 
       const savedSongsSidebarList = document.getElementById("savedSongsSidebarList");
       const sidebarSaveCurrentBtn = document.getElementById("sidebarSaveCurrentBtn");
@@ -334,12 +369,15 @@
         };
       }
 
-      // Firebase-backed state (no localStorage)
       let savedSongList = {};
       let highlightedSongName = null;
       let editorSongs = [];
       let activeEditorSongId = null;
-      let hiddenGuis = { editor: false, live: false, songlist: false };
+      let hiddenGuis = { editor: false, live: false, songlist: false, daily: false };
+
+      let selectedDailyDate = getTodayDateString();
+      let dailyStockedSongs = [];
+      let unsubscribeDaily = null;
 
       let editingSongListName = null;
       let saveFeedbackTimer = null;
@@ -348,6 +386,10 @@
       let activeRowIdx = 0;
       let activeColIdx = 0;
       let isApplyingRemoteLiveState = false;
+
+      if (dailyDateInput) {
+        dailyDateInput.value = selectedDailyDate;
+      }
 
       function syncSongToCloud(songName, songObj) {
         if (!songName) return;
@@ -381,11 +423,109 @@
         }).catch((err) => console.error("Firebase live sync failed:", err));
       }
 
+      function saveDailyListToCloud(dateStr, songTitles) {
+        if (!dateStr) return;
+        set(ref(db, "dailySetlists/" + dateStr), {
+          date: dateStr,
+          songs: songTitles,
+          updatedAt: Date.now()
+        }).catch((err) => console.error("Firebase daily setlist write failed:", err));
+      }
+
+      function subscribeToDailyDate(dateStr) {
+        if (typeof unsubscribeDaily === "function") {
+          unsubscribeDaily();
+          unsubscribeDaily = null;
+        }
+        const safeDate = dateStr || getTodayDateString();
+        const dailyRef = ref(db, "dailySetlists/" + safeDate);
+        unsubscribeDaily = onValue(
+          dailyRef,
+          (snap) => {
+            const val = snap.val();
+            if (val && Array.isArray(val.songs)) {
+              dailyStockedSongs = val.songs.map((s) => String(s)).filter(Boolean);
+            } else {
+              dailyStockedSongs = [];
+            }
+            renderDailySongsList();
+          },
+          (err) => console.error("Firebase daily setlist listener error:", err)
+        );
+      }
+
+      function addSongToDailySetlist() {
+        const candidateTitle =
+          highlightedSongName ||
+          (songTitleInput && songTitleInput.value.trim()) ||
+          Object.keys(savedSongList)[0] ||
+          "";
+        if (!candidateTitle) return;
+
+        if (!dailyStockedSongs.includes(candidateTitle)) {
+          dailyStockedSongs = [...dailyStockedSongs, candidateTitle];
+          saveDailyListToCloud(selectedDailyDate, dailyStockedSongs);
+          renderDailySongsList();
+        }
+      }
+
+      function removeSongFromDailySetlist(songTitle) {
+        dailyStockedSongs = dailyStockedSongs.filter((item) => item !== songTitle);
+        saveDailyListToCloud(selectedDailyDate, dailyStockedSongs);
+        renderDailySongsList();
+      }
+
+      function renderDailySongsList() {
+        if (!dailySongsList) return;
+        dailySongsList.innerHTML = "";
+
+        if (dailyStockedSongs.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "saved-songs-empty";
+          empty.textContent = `No songs stocked for ${selectedDailyDate}. Select a song and click "+ Stock Song".`;
+          dailySongsList.appendChild(empty);
+          return;
+        }
+
+        dailyStockedSongs.forEach((name, idx) => {
+          const item = document.createElement("div");
+          item.className = "saved-song-item";
+
+          const titleBtn = document.createElement("button");
+          titleBtn.type = "button";
+          titleBtn.className = "saved-song-title-btn";
+          titleBtn.textContent = `${idx + 1}. ${name}`;
+          titleBtn.title = `Load "${name}" into Song Editor`;
+          titleBtn.addEventListener("click", () => {
+            if (savedSongList[name]) {
+              giveSongListSongToEditor(name);
+              showGui("editor");
+            }
+          });
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "saved-song-delete-btn";
+          delBtn.textContent = "×";
+          delBtn.title = `Remove "${name}" from ${selectedDailyDate}`;
+          delBtn.setAttribute("aria-label", `Remove ${name}`);
+          delBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            removeSongFromDailySetlist(name);
+          });
+
+          item.appendChild(titleBtn);
+          item.appendChild(delBtn);
+          dailySongsList.appendChild(item);
+        });
+      }
+
       function renderUnhideArrows() {
         const items = [
           { key: "editor", title: "Unslide Song Editor back" },
           { key: "live", title: "Unslide Live Mode back" },
-          { key: "songlist", title: "Unslide Song list back" }
+          { key: "songlist", title: "Unslide Song list back" },
+          { key: "daily", title: "Unslide Daily Setlist back" }
         ].filter((item) => hiddenGuis[item.key]);
 
         guiUnhideArrowGroup.innerHTML = "";
@@ -397,15 +537,15 @@
 
         guiUnhideArrowGroup.style.display = "flex";
 
-        if (items.length === 3) {
+        if (items.length === 4) {
           const allArrow = document.createElement("button");
           allArrow.type = "button";
           allArrow.className = "unslide-arrow-btn is-primary-arrow";
           allArrow.innerHTML = "&#8592;";
-          allArrow.title = "Unslide all 3 GUIs back";
-          allArrow.setAttribute("aria-label", "Unslide all 3 GUIs back");
+          allArrow.title = "Unslide all GUIs back";
+          allArrow.setAttribute("aria-label", "Unslide all GUIs back");
           allArrow.addEventListener("click", () => {
-            hiddenGuis = { editor: false, live: false, songlist: false };
+            hiddenGuis = { editor: false, live: false, songlist: false, daily: false };
             applyGuiVisibility();
           });
           guiUnhideArrowGroup.appendChild(allArrow);
@@ -428,20 +568,23 @@
         sidebarEditor.classList.toggle("is-slid-out", Boolean(hiddenGuis.editor));
         sidebarLive.classList.toggle("is-slid-out", Boolean(hiddenGuis.live));
         sidebarSongList.classList.toggle("is-slid-out", Boolean(hiddenGuis.songlist));
+        sidebarDaily.classList.toggle("is-slid-out", Boolean(hiddenGuis.daily));
 
-        const allHidden = hiddenGuis.editor && hiddenGuis.live && hiddenGuis.songlist;
-        const anyHidden = hiddenGuis.editor || hiddenGuis.live || hiddenGuis.songlist;
+        const allHidden =
+          hiddenGuis.editor && hiddenGuis.live && hiddenGuis.songlist && hiddenGuis.daily;
+        const anyHidden =
+          hiddenGuis.editor || hiddenGuis.live || hiddenGuis.songlist || hiddenGuis.daily;
 
         guiDockStack.classList.toggle("all-slid-out", allHidden);
 
         if (allHidden) {
-          toggleAllGuisBtn.textContent = "Unslide All 3";
+          toggleAllGuisBtn.textContent = "Unslide All";
           toggleAllGuisBtn.classList.add("is-unhide-ready");
         } else if (anyHidden) {
           toggleAllGuisBtn.textContent = "Unslide Hidden GUIs";
           toggleAllGuisBtn.classList.add("is-unhide-ready");
         } else {
-          toggleAllGuisBtn.textContent = "Hide All 3";
+          toggleAllGuisBtn.textContent = "Hide All";
           toggleAllGuisBtn.classList.remove("is-unhide-ready");
         }
 
@@ -454,13 +597,15 @@
         applyGuiVisibility();
       }
 
-      function toggleAllThreeGuis() {
-        const anyHidden = hiddenGuis.editor || hiddenGuis.live || hiddenGuis.songlist;
+      function toggleAllGuis() {
+        const anyHidden =
+          hiddenGuis.editor || hiddenGuis.live || hiddenGuis.songlist || hiddenGuis.daily;
         const nextHiddenState = !anyHidden;
         hiddenGuis = {
           editor: nextHiddenState,
           live: nextHiddenState,
-          songlist: nextHiddenState
+          songlist: nextHiddenState,
+          daily: nextHiddenState
         };
         applyGuiVisibility();
       }
@@ -1400,12 +1545,17 @@
         setGuiHidden("songlist", true);
       });
 
-      toggleAllGuisBtn.addEventListener("click", toggleAllThreeGuis);
+      hideDailyBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setGuiHidden("daily", true);
+      });
+
+      toggleAllGuisBtn.addEventListener("click", toggleAllGuis);
 
       document.addEventListener("keydown", (e) => {
         if (e.altKey && (e.key === "h" || e.key === "H")) {
           e.preventDefault();
-          toggleAllThreeGuis();
+          toggleAllGuis();
         }
       });
 
@@ -1415,6 +1565,11 @@
         const open = drawerSongList.style.display !== "none";
         drawerSongList.style.display = open ? "none" : "block";
         plusSongListBtn.textContent = open ? "+" : "−";
+      });
+      openDailyBtn.addEventListener("click", () => {
+        const open = drawerDaily.style.display !== "none";
+        drawerDaily.style.display = open ? "none" : "block";
+        plusDailyBtn.textContent = open ? "+" : "−";
       });
 
       tabEditorBtn.addEventListener("click", () => showGui("editor"));
@@ -1440,6 +1595,23 @@
         drawerSongList.style.display = open ? "none" : "block";
         plusSongListBtn.textContent = open ? "+" : "−";
       });
+
+      plusDailyBtn.addEventListener("click", () => {
+        const open = drawerDaily.style.display !== "none";
+        drawerDaily.style.display = open ? "none" : "block";
+        plusDailyBtn.textContent = open ? "+" : "−";
+      });
+
+      if (dailyDateInput) {
+        dailyDateInput.addEventListener("change", () => {
+          selectedDailyDate = dailyDateInput.value || getTodayDateString();
+          subscribeToDailyDate(selectedDailyDate);
+        });
+      }
+
+      if (addToDailyBtn) {
+        addToDailyBtn.addEventListener("click", addSongToDailySetlist);
+      }
 
       sidebarSaveCurrentBtn.addEventListener("click", saveCurrentToSongList);
       sidebarNewSongBtn.addEventListener("click", createNewSongInSongList);
@@ -1638,11 +1810,13 @@
         (err) => console.error("Firebase liveState listener error:", err)
       );
 
+      subscribeToDailyDate(selectedDailyDate);
       applyGuiVisibility();
       syncEditorToActiveSong();
       renderEditorSongsList();
       refreshLiveEditorDropdown();
       renderSavedSongsSidebar();
+      renderDailySongsList();
       updateBadges();
       renderAll();
     })();
