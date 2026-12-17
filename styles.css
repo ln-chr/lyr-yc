@@ -1153,3 +1153,17 @@ body {
     font-size: 17px;
   }
 }
+
+.daily-controls-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.daily-date-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
