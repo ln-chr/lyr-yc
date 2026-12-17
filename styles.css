@@ -983,6 +983,17 @@ body {
   color: #c6cee8;
 }
 
+.chord-chip.slot-remove-chip {
+  background: rgba(255, 92, 119, 0.14);
+  border: 1px dashed rgba(255, 92, 119, 0.45);
+  color: #ff99aa;
+}
+
+.chord-chip.slot-remove-chip:hover {
+  background: rgba(255, 92, 119, 0.28);
+  color: #ffffff;
+}
+
 .chord-chip.under-action-chip {
   align-self: flex-start;
   margin-top: 2px;
