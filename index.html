@@ -557,5 +557,324 @@
     renderEditor();
     renderSavedSongs();
   </script>
+
+<section class="chords-section" id="chordsSection">
+  <div class="chords-header">
+    <strong id="chordSectionTitle">CHORDS — INTRO</strong>
+    <span class="chords-hint">Tap + to add, - to remove</span>
+  </div>
+
+  <div class="chord-stepper-bar">
+    <input
+      id="chordInput"
+      class="chords-input"
+      type="text"
+      placeholder="Type a chord and press Enter..."
+      autocomplete="off"
+    />
+    <button id="enterNextBtn" class="gui-btn accent" type="button">Enter / Next ↵</button>
+    <button id="addSlotTopBtn" class="gui-btn" type="button" aria-label="Add chord slot">+</button>
+    <button id="removeSlotTopBtn" class="gui-btn danger" type="button" aria-label="Remove chord slot">-</button>
+  </div>
+
+  <div id="chordsPreview" class="chords-preview"></div>
+</section>
+
+<style>
+  .chords-section {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255, 209, 128, 0.06);
+    border: 1px solid rgba(255, 209, 128, 0.24);
+  }
+
+  .chords-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+
+  .chords-hint {
+    font-size: 11.5px;
+    color: #c2b9a3;
+  }
+
+  .chord-stepper-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .chords-input {
+    flex: 1;
+    min-width: 160px;
+    min-height: 38px;
+    padding: 8px 11px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 209, 128, 0.35);
+    background: rgba(10, 12, 20, 0.92);
+    color: #ffd180;
+    font-family: inherit;
+    font-size: 16px; /* prevents mobile zoom */
+    font-weight: 600;
+  }
+
+  .chords-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .chord-row-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .chord-row-badge {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: #a9b2cf;
+    min-width: 52px;
+  }
+
+  .chord-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 38px;
+    min-height: 36px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(255, 209, 128, 0.16);
+    border: 1px solid rgba(255, 209, 128, 0.4);
+    color: #ffe2ad;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .chord-chip.is-active-slot {
+    background: rgba(124, 140, 255, 0.32);
+    border-color: #7c8cff;
+    color: #ffffff;
+  }
+
+  .chord-chip.plus-chip {
+    background: rgba(124, 140, 255, 0.18);
+    border: 1px dashed rgba(147, 161, 255, 0.65);
+    color: #e8ecff;
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  .chord-chip.minus-chip {
+    background: rgba(255, 92, 119, 0.16);
+    border: 1px dashed rgba(255, 92, 119, 0.55);
+    color: #ff99aa;
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  .chord-chip.minus-chip:hover {
+    background: rgba(255, 92, 119, 0.3);
+    color: #ffffff;
+  }
+
+  .row-actions-under {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+  }
+</style>
+
+<script>
+  // Initial rows matching your screenshot (4 slots in Row 1, 2 in Row 2, 1 each in Rows 3–5)
+  const chordEditorState = {
+    section: "INTRO",
+    rows: [
+      ["", "", "", ""],
+      ["", ""],
+      [""],
+      [""],
+      [""]
+    ],
+    activeRow: 0,
+    activeCol: 0
+  };
+
+  const chordInputEl = document.getElementById("chordInput");
+  const enterNextBtn = document.getElementById("enterNextBtn");
+  const addSlotTopBtn = document.getElementById("addSlotTopBtn");
+  const removeSlotTopBtn = document.getElementById("removeSlotTopBtn");
+  const chordsPreviewEl = document.getElementById("chordsPreview");
+  const chordSectionTitleEl = document.getElementById("chordSectionTitle");
+
+  function clampActiveSlot() {
+    if (chordEditorState.rows.length === 0) {
+      chordEditorState.rows.push([""]);
+    }
+    chordEditorState.activeRow = Math.max(
+      0,
+      Math.min(chordEditorState.activeRow, chordEditorState.rows.length - 1)
+    );
+    const currentRow = chordEditorState.rows[chordEditorState.activeRow];
+    chordEditorState.activeCol = Math.max(
+      0,
+      Math.min(chordEditorState.activeCol, Math.max(0, currentRow.length - 1))
+    );
+  }
+
+  function addSlotToRow(rowIndex) {
+    chordEditorState.rows[rowIndex].push("");
+    chordEditorState.activeRow = rowIndex;
+    chordEditorState.activeCol = chordEditorState.rows[rowIndex].length - 1;
+    renderChordRows();
+  }
+
+  function removeSlotFromRow(rowIndex) {
+    const row = chordEditorState.rows[rowIndex];
+    if (!row) return;
+    if (row.length > 1) {
+      row.pop();
+    } else if (chordEditorState.rows.length > 1) {
+      chordEditorState.rows.splice(rowIndex, 1);
+    } else {
+      row[0] = "";
+    }
+    clampActiveSlot();
+    renderChordRows();
+  }
+
+  function addNewRow() {
+    chordEditorState.rows.push([""]);
+    chordEditorState.activeRow = chordEditorState.rows.length - 1;
+    chordEditorState.activeCol = 0;
+    renderChordRows();
+  }
+
+  function removeLastRow() {
+    if (chordEditorState.rows.length > 1) {
+      chordEditorState.rows.pop();
+    } else {
+      chordEditorState.rows[0] = [""];
+    }
+    clampActiveSlot();
+    renderChordRows();
+  }
+
+  function commitChordAndAdvance() {
+    clampActiveSlot();
+    const val = chordInputEl.value.trim();
+    chordEditorState.rows[chordEditorState.activeRow][chordEditorState.activeCol] = val;
+    chordInputEl.value = "";
+
+    const row = chordEditorState.rows[chordEditorState.activeRow];
+    if (chordEditorState.activeCol + 1 < row.length) {
+      chordEditorState.activeCol += 1;
+    } else if (chordEditorState.activeRow + 1 < chordEditorState.rows.length) {
+      chordEditorState.activeRow += 1;
+      chordEditorState.activeCol = 0;
+    }
+    renderChordRows();
+    chordInputEl.focus();
+  }
+
+  function renderChordRows() {
+    clampActiveSlot();
+    chordSectionTitleEl.textContent = `CHORDS — ${chordEditorState.section}`;
+    chordsPreviewEl.innerHTML = "";
+
+    chordEditorState.rows.forEach((slots, rIdx) => {
+      const rowEl = document.createElement("div");
+      rowEl.className = "chord-row-group";
+
+      const badge = document.createElement("span");
+      badge.className = "chord-row-badge";
+      badge.textContent = `ROW ${rIdx + 1}`;
+      rowEl.appendChild(badge);
+
+      slots.forEach((chordVal, cIdx) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chord-chip";
+        if (rIdx === chordEditorState.activeRow && cIdx === chordEditorState.activeCol) {
+          chip.classList.add("is-active-slot");
+        }
+        chip.textContent = chordVal || "—";
+        chip.addEventListener("click", () => {
+          chordEditorState.activeRow = rIdx;
+          chordEditorState.activeCol = cIdx;
+          chordInputEl.value = chordVal;
+          renderChordRows();
+          chordInputEl.focus();
+        });
+        rowEl.appendChild(chip);
+      });
+
+      const plusBtn = document.createElement("button");
+      plusBtn.type = "button";
+      plusBtn.className = "chord-chip plus-chip";
+      plusBtn.setAttribute("aria-label", `Add slot to Row ${rIdx + 1}`);
+      plusBtn.textContent = "+";
+      plusBtn.addEventListener("click", () => addSlotToRow(rIdx));
+
+      const minusBtn = document.createElement("button");
+      minusBtn.type = "button";
+      minusBtn.className = "chord-chip minus-chip";
+      minusBtn.setAttribute("aria-label", `Remove slot from Row ${rIdx + 1}`);
+      minusBtn.textContent = "-";
+      minusBtn.addEventListener("click", () => removeSlotFromRow(rIdx));
+
+      rowEl.append(plusBtn, minusBtn);
+      chordsPreviewEl.appendChild(rowEl);
+    });
+
+    const underActions = document.createElement("div");
+    underActions.className = "row-actions-under";
+
+    const addRowBtn = document.createElement("button");
+    addRowBtn.type = "button";
+    addRowBtn.className = "chord-chip plus-chip";
+    addRowBtn.setAttribute("aria-label", "Add row");
+    addRowBtn.textContent = "+";
+    addRowBtn.addEventListener("click", addNewRow);
+
+    const removeRowBtn = document.createElement("button");
+    removeRowBtn.type = "button";
+    removeRowBtn.className = "chord-chip minus-chip";
+    removeRowBtn.setAttribute("aria-label", "Remove row");
+    removeRowBtn.textContent = "-";
+    removeRowBtn.addEventListener("click", removeLastRow);
+
+    underActions.append(addRowBtn, removeRowBtn);
+    chordsPreviewEl.appendChild(underActions);
+  }
+
+  enterNextBtn.addEventListener("click", commitChordAndAdvance);
+  chordInputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commitChordAndAdvance();
+    }
+  });
+
+  addSlotTopBtn.addEventListener("click", () => addSlotToRow(chordEditorState.activeRow));
+  removeSlotTopBtn.addEventListener("click", () => removeSlotFromRow(chordEditorState.activeRow));
+
+  renderChordRows();
+</script>
+  
 </body>
 </html>
