@@ -1161,7 +1161,8 @@ body {
   margin-bottom: 8px;
 }
 
-.daily-date-input {
+.daily-date-input,
+.daily-song-select {
   flex: 1;
   min-width: 0;
   padding: 6px 8px;
