@@ -55,6 +55,7 @@
       font-weight: 600;
       cursor: pointer;
       min-height: 44px;
+      min-width: 44px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -77,6 +78,7 @@
 
     .btn-sm {
       min-height: 36px;
+      min-width: 36px;
       padding: 6px 10px;
       font-size: 0.85rem;
     }
@@ -113,9 +115,9 @@
       margin-bottom: 12px;
     }
 
-    .add-chord-row {
+    .chord-picker-row {
       display: grid;
-      grid-template-columns: 1fr 1fr auto;
+      grid-template-columns: 1fr 1fr auto auto;
       gap: 8px;
       margin-bottom: 10px;
     }
@@ -192,14 +194,14 @@
       font-weight: 700;
     }
 
-    .chord-remove {
-      width: 28px;
-      height: 28px;
+    .chord-minus {
+      width: 30px;
+      height: 30px;
       border-radius: 8px;
       border: none;
       background: var(--danger-soft);
       color: #ff7b8b;
-      font-size: 1.1rem;
+      font-size: 1.15rem;
       font-weight: 700;
       line-height: 1;
       cursor: pointer;
@@ -208,7 +210,7 @@
       justify-content: center;
     }
 
-    .chord-remove:active {
+    .chord-minus:active {
       background: var(--danger);
       color: #fff;
     }
@@ -293,8 +295,8 @@
         value="God is"
       />
 
-      <!-- Pick root + quality, then tap Add -->
-      <div class="add-chord-row">
+      <!-- Root + Quality + '+' add + '-' remove last -->
+      <div class="chord-picker-row">
         <select id="rootSelect" aria-label="Root note">
           <option value="C">C</option>
           <option value="C#">C#</option>
@@ -320,7 +322,8 @@
           <option value="add9">add9</option>
         </select>
 
-        <button id="addChordBtn" class="btn btn-primary" type="button">+ Add</button>
+        <button id="addChordBtn" class="btn btn-primary" type="button" aria-label="Add chord">+</button>
+        <button id="removeLastChordBtn" class="btn" type="button" aria-label="Remove last chord">-</button>
       </div>
 
       <!-- One-tap common chords for fast mobile editing -->
@@ -334,7 +337,7 @@
       </div>
 
       <div class="chord-strip-label">
-        <span>Chords (tap × to remove)</span>
+        <span>Chords (tap - to remove)</span>
         <span id="chordCount">0 chords</span>
       </div>
 
@@ -384,6 +387,7 @@
     const rootSelect = document.getElementById("rootSelect");
     const qualitySelect = document.getElementById("qualitySelect");
     const addChordBtn = document.getElementById("addChordBtn");
+    const removeLastChordBtn = document.getElementById("removeLastChordBtn");
     const clearChordsBtn = document.getElementById("clearChordsBtn");
     const saveSongBtn = document.getElementById("saveSongBtn");
     const newSongBtn = document.getElementById("newSongBtn");
@@ -404,6 +408,12 @@
       renderEditor();
     }
 
+    function removeLastChord() {
+      if (state.chords.length === 0) return;
+      state.chords.pop();
+      renderEditor();
+    }
+
     function renderEditor() {
       songTitleInput.value = state.title;
       chordCountEl.textContent = `${state.chords.length} chord${state.chords.length === 1 ? "" : "s"}`;
@@ -412,7 +422,7 @@
       if (state.chords.length === 0) {
         const hint = document.createElement("span");
         hint.className = "empty-hint";
-        hint.textContent = "Tap + Add or a chord pill above";
+        hint.textContent = "Tap + or a chord pill above";
         chordListEl.appendChild(hint);
       } else {
         state.chords.forEach((chord, idx) => {
@@ -422,14 +432,14 @@
           const label = document.createElement("span");
           label.textContent = chord;
 
-          const removeBtn = document.createElement("button");
-          removeBtn.type = "button";
-          removeBtn.className = "chord-remove";
-          removeBtn.setAttribute("aria-label", `Remove ${chord}`);
-          removeBtn.textContent = "×";
-          removeBtn.addEventListener("click", () => removeChordAt(idx));
+          const minusBtn = document.createElement("button");
+          minusBtn.type = "button";
+          minusBtn.className = "chord-minus";
+          minusBtn.setAttribute("aria-label", `Remove ${chord}`);
+          minusBtn.textContent = "-";
+          minusBtn.addEventListener("click", () => removeChordAt(idx));
 
-          chip.append(label, removeBtn);
+          chip.append(label, minusBtn);
           chordListEl.appendChild(chip);
         });
       }
@@ -473,7 +483,7 @@
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "btn btn-sm";
-        delBtn.textContent = "×";
+        delBtn.textContent = "-";
         delBtn.setAttribute("aria-label", `Delete ${song.title}`);
         delBtn.addEventListener("click", () => {
           state.songs = state.songs.filter((s) => s.id !== song.id);
@@ -489,6 +499,8 @@
     addChordBtn.addEventListener("click", () => {
       addChord(`${rootSelect.value}${qualitySelect.value}`);
     });
+
+    removeLastChordBtn.addEventListener("click", removeLastChord);
 
     document.querySelectorAll(".quick-pill").forEach((pill) => {
       pill.addEventListener("click", () => addChord(pill.dataset.quick));
